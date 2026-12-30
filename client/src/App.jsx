@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import axios from 'axios';
+import PosPage from './PosPage';
 import {
   LayoutDashboard, Users, UserRound, Search, PhoneCall, CalendarDays,
   CalendarCheck, ClipboardList, BadgeIndianRupee, IdCard, Menu, X, LogOut,
@@ -35,6 +36,7 @@ const menu = [
   ['Appointments', '/appointments', CalendarDays],
   ['Bookings', '/bookings', CalendarCheck],
   ['Orders', '/orders', ClipboardList],
+  ['POS Billing', '/pos', BadgeIndianRupee],
   ['Memberships', '/memberships', BadgeIndianRupee],
   ['Staff', '/staff', IdCard]
 ];
@@ -165,8 +167,10 @@ function Field({field,value,onChange,options,disabledReadOnly}) {
   const [key,label,type,extra]=field;
   if (type==='select') return <div><label className="label">{label}</label><select className="input" value={value??''} onChange={e=>onChange(key,e.target.value)} required={extra?.includes('required')}>
     <option value="">Select</option>{(extra||'').split('|').filter(Boolean).map(v=><option key={v} value={v}>{v}</option>)}</select></div>;
-  if (type==='staff'||type==='client'||type==='plan'||type==='contact') {
-    const list = type==='staff'?options.staff:type==='client'?options.clients:type==='plan'?options.plans:options.contacts||[];
+  if (type==='staff') return <div><label className="label">{label}</label><select className="input" value={value??''} onChange={e=>onChange(key,e.target.value ? Number(e.target.value) : '')} required={extra==='required'}>
+    <option value="">Select</option>{options.staff.map(staff=><option key={staff.id} value={staff.id}>{staff.name}</option>)}</select></div>;
+  if (type==='client'||type==='plan'||type==='contact') {
+    const list = type==='client'?options.clients:type==='plan'?options.plans:options.contacts||[];
     return <div><label className="label">{label}</label><select className="input" value={value??''} onChange={e=>onChange(key,e.target.value)} required={extra==='required'}>
       <option value="">Select</option>{list.map(x=><option key={x.id} value={x.id}>{x.name||x.plan_name||x.staff_code||x.id}</option>)}</select></div>;
   }
@@ -235,6 +239,11 @@ function ModulePage({module}) {
     :module==='enquiries'? ['enquiry_no','name','phone','subject','follow_up_date','status']
     :module==='appointments'? ['appointment_no','client_id','staff_id','appointment_date','start_time','status']
     :['booking_no','client_id','service_name','booking_date','status'];
+  const displayCell=(row,key)=>{
+    if (key==='is_primary') return row[key]?'Yes':'No';
+    if (key==='staff_id') return options.staff.find(staff=>String(staff.id)===String(row[key]))?.name||'-';
+    return String(row[key]??'-');
+  };
   return <div>
     <div className="mb-5 flex items-center justify-between"><h1 className="text-2xl font-bold">{title}</h1><button className="btn-primary" onClick={openAdd}><Plus size={16} className="mr-1"/>Add {title.slice(0,-1)}</button></div>
     {module==='membership_plans' && null}
@@ -242,8 +251,8 @@ function ModulePage({module}) {
       <div className="relative flex-1"><Search className="absolute left-3 top-2.5 text-slate-400" size={18}/><input className="input pl-9" placeholder="Search..." value={search} onChange={e=>setSearch(e.target.value)} onKeyDown={e=>e.key==='Enter'&&load()} /></div>
       {statusOptions[module] && <select className="input md:w-48" value={status} onChange={e=>{setStatus(e.target.value);setPage(1)}}><option value="">All statuses</option>{statusOptions[module].map(v=><option key={v} value={v}>{v}</option>)}</select>}
     </div>
-    <div className="table-wrap"><table><thead><tr>{first.map(k=><th key={k}>{k.replaceAll('_',' ')}</th>)}<th>Actions</th></tr></thead><tbody>
-      {rows.map(row=><tr key={row.id}>{first.map(k=><td key={k}>{k==='is_primary'? (row[k]? 'Yes':'No') : String(row[k]??'-')}</td>)}
+    <div className="table-wrap"><table><thead><tr>{first.map(k=><th key={k}>{k==='staff_id'?'Staff':k.replaceAll('_',' ')}</th>)}<th>Actions</th></tr></thead><tbody>
+      {rows.map(row=><tr key={row.id}>{first.map(k=><td key={k}>{displayCell(row,k)}</td>)}
         <td><div className="flex gap-2">
           {module==='enquiries' && row.status!=='converted' && <button className="btn-secondary" onClick={()=>convert(row)}>Convert</button>}
           {module==='clients' && <button className="btn-secondary" onClick={()=>navigate(`/clients/${row.id}`)}><Eye size={15}/></button>}
@@ -293,6 +302,7 @@ function ClientView() {
     ['Contacts',data.contacts],['Appointments',data.appointments],['Bookings',data.bookings],['Orders',data.orders],['Memberships',data.memberships]
   ];
   return <div><h1 className="mb-5 text-2xl font-bold">{data.client.name}</h1>
+    <Link className="btn-secondary mb-4" to={'/pos?client_id='+id}>View POS billing history</Link>
     <div className="card mb-5 grid gap-3 p-5 md:grid-cols-3"><div><b>Code:</b> {data.client.client_code}</div><div><b>Phone:</b> {data.client.phone}</div><div><b>Email:</b> {data.client.email||'-'}</div></div>
     {sections.map(([title,rows])=><div key={title} className="card mb-4 p-5"><h2 className="mb-3 font-bold">{title}</h2>{rows.length?<pre className="overflow-x-auto whitespace-pre-wrap text-sm">{JSON.stringify(rows,null,2)}</pre>:<p className="text-sm text-slate-500">No records</p>}</div>)}
   </div>;
@@ -339,6 +349,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Navigate to="/dashboard"/>}/>
         <Route path="/dashboard" element={<Dashboard/>}/>
+        <Route path="/pos" element={<PosPage/>}/>
         {['enquiries','clients','contacts','appointments','bookings','orders','memberships','staff'].map(module=><Route key={module} path={`/${module}`} element={<>{module==='memberships'&&<MembershipPlans/>}<ModulePage module={module}/></>}/>)}
         <Route path="/clients/:id" element={<ClientView/>}/>
       </Routes>

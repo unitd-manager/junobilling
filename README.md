@@ -35,3 +35,19 @@ React/Vite/Tailwind CRM with an Express/MySQL API.
    ```
 
 Open `http://localhost:5173`. The API runs at `http://localhost:5000`.
+
+## POS Billing
+
+After importing the CRM schema, select the same database configured by `DB_NAME` and import `server/pos_schema.sql` once using MySQL Workbench or phpMyAdmin. Restart the API and open **POS Billing** in the sidebar.
+
+An admin or manager can create services, products and packages in Catalog. Package definitions link to a service and specify the number of sessions. Staff can select an existing client or walk-in, link a scheduled appointment, assign staff to lines, apply a discount, and record cash, UPI, card or split payments. Active membership discounts are applied automatically. Invoice history is also linked from the client detail page.
+
+GST is configured per catalog item and calculated on the discounted price. Finalization records the sale, stock changes, package sessions, commissions and payment breakdown together. Receipts support browser printing or saving as PDF and a WhatsApp message link. Managers can record a full refund and credit note; the original invoice amounts remain in history. Refund package redemptions before refunding their purchase.
+
+Payments and refunds are records of externally completed transactions. This project does not connect to a payment gateway or send WhatsApp messages automatically. Reports show all-time net totals and commissions.
+
+See [POS_MANUAL_UAT.md](POS_MANUAL_UAT.md) for sample records, expected results and a manual acceptance log.
+
+### Deployment scope
+
+The supplied CRM schema uses one shared database and has no salon or tenant model. This POS implementation follows that data model and is not ready for a shared multi-tenant deployment. GST rates are configurable examples, not a tax compliance determination. Partial refunds, gateway settlement and automated invoice delivery are outside this implementation.

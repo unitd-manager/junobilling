@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
+    "test": "node --test test/pos-workflow.test.js",
     "seed:admin": "node src/seedAdmin.js"
   },
   "dependencies": {

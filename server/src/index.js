@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import dotenv from 'dotenv';
 import { pool } from './db.js';
+import { mountPos } from './pos.js';
 
 dotenv.config({ path: new URL('../../.env', import.meta.url) });
 const app = express();
@@ -508,4 +509,5 @@ app.put('/api/orders/:id', auth(), async (req, res) => {
 });
 
 const port = Number(process.env.PORT || 5000);
+mountPos(app, auth);
 app.listen(port, () => console.log(`CRM API listening on http://localhost:${port}`));
