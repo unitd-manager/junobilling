@@ -57,6 +57,53 @@ async function nextCode(table, column, prefix) {
   return `${prefix}${String(n).padStart(4, '0')}`;
 }
 
+async function sendWhatsAppConfirmation({ phone, name, date, time, endTime }) {
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
+  const templateName = process.env.WHATSAPP_TEMPLATE_NAME;
+  const apiVersion = process.env.WHATSAPP_API_VERSION || 'v22.0';
+  const templateLanguage = process.env.WHATSAPP_TEMPLATE_LANGUAGE || 'en_US';
+  if (!phoneNumberId || !accessToken || !templateName) {
+    return { status: 'not_configured', message: 'WhatsApp confirmation is not configured' };
+  }
+  const recipient = String(phone).replace(/\D/g, '');
+  if (!recipient) return { status: 'failed', message: 'Invalid recipient phone number' };
+  const url = `https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: recipient,
+      type: 'template',
+      template: {
+        name: templateName,
+        language: { code: templateLanguage },
+        components: [
+          {
+            type: 'body',
+            parameters: [
+              { type: 'text', text: name },
+              { type: 'text', text: date },
+              { type: 'text', text: `${time}-${endTime}` }
+            ]
+          }
+        ]
+      }
+    })
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = result.error?.message || `WhatsApp API returned ${response.status}`;
+    return { status: 'failed', message: detail };
+  }
+  return { status: 'sent', message: 'WhatsApp confirmation sent', message_id: result.messages?.[0]?.id };
+}
+
 function crud(table, codeColumn, prefix, roles = []) {
   app.get(`/api/${table}`, auth(roles), async (req, res) => {
     const page = Math.max(1, Number(req.query.page) || 1);
@@ -69,6 +116,9 @@ function crud(table, codeColumn, prefix, roles = []) {
     if (search) {
       const searchCol = table === 'bookings' ? 'service_name'
         : table === 'membership_plans' ? 'plan_name'
+        : table === 'services' || table === 'rooms' ? 'name'
+        : table === 'staff_availability' ? 'staff_id'
+        : table === 'staff_blocks' ? 'reason'
         : table === 'staff' || table === 'clients' || table === 'contacts' || table === 'enquiries'
           ? 'name' : table === 'order_items' ? 'item_name' : codeColumn;
       if (codeColumn) {
@@ -82,7 +132,10 @@ function crud(table, codeColumn, prefix, roles = []) {
     if (status) {
       if (!['all', ''].includes(status)) { where.push('status = ?'); params.push(status); }
     }
-    const sql = `SELECT * FROM ${table}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ? OFFSET ?`;
+    const selectColumns = table === 'staff_blocks'
+      ? "id,staff_id,DATE_FORMAT(from_datetime,'%Y-%m-%d %H:%i:%s') AS from_datetime,DATE_FORMAT(to_datetime,'%Y-%m-%d %H:%i:%s') AS to_datetime,reason,created_at"
+      : '*';
+    const sql = `SELECT ${selectColumns} FROM ${table}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ? OFFSET ?`;
     const [rows] = await pool.execute(sql, [...params, limit, offset]);
     const [countRows] = await pool.execute(
       `SELECT COUNT(*) AS total FROM ${table}${where.length ? ` WHERE ${where.join(' AND ')}` : ''}`,
@@ -92,7 +145,10 @@ function crud(table, codeColumn, prefix, roles = []) {
   });
 
   if (!['contacts','orders','contacts'].includes(table)) app.get(`/api/${table}/:id`, auth(roles), async (req, res) => {
-    const [rows] = await pool.execute(`SELECT * FROM ${table} WHERE id = ?`, [req.params.id]);
+    const selectColumns = table === 'staff_blocks'
+      ? "id,staff_id,DATE_FORMAT(from_datetime,'%Y-%m-%d %H:%i:%s') AS from_datetime,DATE_FORMAT(to_datetime,'%Y-%m-%d %H:%i:%s') AS to_datetime,reason,created_at"
+      : '*';
+    const [rows] = await pool.execute(`SELECT ${selectColumns} FROM ${table} WHERE id = ?`, [req.params.id]);
     if (!rows.length) return res.status(404).json({ message: 'Not found' });
     const row = codeColumn === 'staff_code' ? (({ password_hash, ...safe }) => safe)(rows[0]) : rows[0];
     res.json(row);
@@ -108,6 +164,8 @@ function crud(table, codeColumn, prefix, roles = []) {
     delete body.password_hash;
     delete body.created_at;
     delete body.updated_at;
+    const staffIds = table === 'services' && Array.isArray(body.staff_ids) ? body.staff_ids : null;
+    if (table === 'services') delete body.staff_ids;
     const cols = Object.keys(body).filter(k => body[k] !== undefined);
     if (!cols.length) return res.status(400).json({ message: 'No fields supplied' });
     if (body.password) body.password_hash = await bcrypt.hash(String(body.password), 10);
@@ -118,7 +176,18 @@ function crud(table, codeColumn, prefix, roles = []) {
       `INSERT INTO ${table} (${finalCols.join(',')}) VALUES (${placeholders})`,
       finalCols.map(k => body[k] === '' ? null : body[k])
     );
-    const [rows] = await pool.execute(`SELECT * FROM ${table} WHERE id = ?`, [result.insertId]);
+    if (staffIds) {
+      for (const staffId of staffIds) {
+        await pool.execute(
+          'INSERT INTO staff_services (staff_id, service_id) VALUES (?,?)',
+          [staffId, result.insertId]
+        );
+      }
+    }
+    const selectColumns = table === 'staff_blocks'
+      ? "id,staff_id,DATE_FORMAT(from_datetime,'%Y-%m-%d %H:%i:%s') AS from_datetime,DATE_FORMAT(to_datetime,'%Y-%m-%d %H:%i:%s') AS to_datetime,reason,created_at"
+      : '*';
+    const [rows] = await pool.execute(`SELECT ${selectColumns} FROM ${table} WHERE id = ?`, [result.insertId]);
     const row = codeColumn === 'staff_code' ? (({ password_hash, ...safe }) => safe)(rows[0]) : rows[0];
     res.status(201).json(row);
   });
@@ -129,15 +198,33 @@ function crud(table, codeColumn, prefix, roles = []) {
     delete body.password_hash;
     delete body.created_at;
     delete body.updated_at;
+    const staffIds = table === 'services' && Array.isArray(body.staff_ids) ? body.staff_ids : null;
+    if (table === 'services') delete body.staff_ids;
     if (body.password) body.password_hash = await bcrypt.hash(String(body.password), 10);
     delete body.password;
     const cols = Object.keys(body).filter(k => body[k] !== undefined);
-    if (!cols.length) return res.status(400).json({ message: 'No fields supplied' });
-    await pool.execute(
-      `UPDATE ${table} SET ${cols.map(k => `${k} = ?`).join(',')} WHERE id = ?`,
-      [...cols.map(k => body[k] === '' ? null : body[k]), req.params.id]
-    );
-    const [rows] = await pool.execute(`SELECT * FROM ${table} WHERE id = ?`, [req.params.id]);
+    if (!cols.length && !(table === 'services' && staffIds)) {
+      return res.status(400).json({ message: 'No fields supplied' });
+    }
+    if (cols.length) {
+      await pool.execute(
+        `UPDATE ${table} SET ${cols.map(k => `${k} = ?`).join(',')} WHERE id = ?`,
+        [...cols.map(k => body[k] === '' ? null : body[k]), req.params.id]
+      );
+    }
+    if (staffIds) {
+      await pool.execute('DELETE FROM staff_services WHERE service_id = ?', [req.params.id]);
+      for (const staffId of staffIds) {
+        await pool.execute(
+          'INSERT INTO staff_services (staff_id, service_id) VALUES (?,?)',
+          [staffId, req.params.id]
+        );
+      }
+    }
+    const selectColumns = table === 'staff_blocks'
+      ? "id,staff_id,DATE_FORMAT(from_datetime,'%Y-%m-%d %H:%i:%s') AS from_datetime,DATE_FORMAT(to_datetime,'%Y-%m-%d %H:%i:%s') AS to_datetime,reason,created_at"
+      : '*';
+    const [rows] = await pool.execute(`SELECT ${selectColumns} FROM ${table} WHERE id = ?`, [req.params.id]);
     if (!rows.length) return res.status(404).json({ message: 'Not found' });
     const row = codeColumn === 'staff_code' ? (({ password_hash, ...safe }) => safe)(rows[0]) : rows[0];
     res.json(row);
@@ -159,6 +246,57 @@ crud('bookings', 'booking_no', 'BKG');
 crud('orders', 'order_no', 'ORD');
 crud('memberships', 'membership_no', 'MEM');
 crud('membership_plans', null, null);
+crud('services', null, null);
+crud('rooms', null, null);
+crud('staff_availability', null, null);
+crud('staff_blocks', null, null);
+
+app.get('/api/appointments-list', auth(), async (req, res) => {
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 10));
+  const offset = (page - 1) * limit;
+  const search = String(req.query.search || '').trim();
+  const status = String(req.query.status || '').trim();
+  const where = [];
+  const params = [];
+  if (search) {
+    where.push('(a.appointment_no LIKE ? OR c.name LIKE ? OR s.name LIKE ? OR sv.name LIKE ? OR r.name LIKE ?)');
+    params.push(...Array(5).fill(`%${search}%`));
+  }
+  if (status) {
+    where.push('a.status = ?');
+    params.push(status);
+  }
+  const [rows] = await pool.execute(
+    `SELECT a.*,c.name AS client_name,s.name AS staff_name,sv.name AS service_name,r.name AS room_name
+     FROM appointments a
+     LEFT JOIN clients c ON c.id=a.client_id
+     LEFT JOIN staff s ON s.id=a.staff_id
+     LEFT JOIN services sv ON sv.id=a.service_id
+     LEFT JOIN rooms r ON r.id=a.room_id
+     ${where.length?`WHERE ${where.join(' AND ')}`:''}
+     ORDER BY a.id DESC LIMIT ? OFFSET ?`,
+    [...params, limit, offset]
+  );
+  const [countRows] = await pool.execute(
+    `SELECT COUNT(*) AS total FROM appointments a
+     LEFT JOIN clients c ON c.id=a.client_id
+     LEFT JOIN staff s ON s.id=a.staff_id
+     LEFT JOIN services sv ON sv.id=a.service_id
+     LEFT JOIN rooms r ON r.id=a.room_id
+     ${where.length?`WHERE ${where.join(' AND ')}`:''}`,
+    params
+  );
+  res.json({ data: rows, total: countRows[0].total, page, limit });
+});
+
+app.get('/api/services/:id/staff', auth(), async (req, res) => {
+  const [rows] = await pool.execute(
+    'SELECT staff_id FROM staff_services WHERE service_id = ? ORDER BY staff_id',
+    [req.params.id]
+  );
+  res.json({ staff_ids: rows.map(row => row.staff_id) });
+});
 
 // Contacts: only one primary contact per client.
 app.post('/api/contacts', auth(), async (req, res) => {
@@ -243,6 +381,9 @@ app.post('/api/enquiries/:id/convert', auth(), async (req, res) => {
 
 // Appointment overlap check (cancelled appointments ignored).
 app.post('/api/appointments', auth(), async (req, res) => {
+  if (!isPlainDate(req.body.appointment_date)) {
+    return res.status(400).json({ message: 'appointment_date must use YYYY-MM-DD' });
+  }
   const [conflicts] = await pool.execute(
     `SELECT id, appointment_no FROM appointments
      WHERE staff_id = ? AND appointment_date = ? AND status <> 'cancelled'
@@ -251,7 +392,7 @@ app.post('/api/appointments', auth(), async (req, res) => {
   );
   if (conflicts.length) return res.status(409).json({ message: 'Staff has an overlapping appointment' });
   const code = await nextCode('appointments', 'appointment_no', 'APT');
-  const cols = ['appointment_no','client_id','contact_id','staff_id','appointment_date','start_time','end_time','purpose','mode','status','notes'];
+  const cols = ['appointment_no','client_id','contact_id','staff_id','service_id','room_id','is_walk_in','appointment_date','start_time','end_time','purpose','mode','status','notes'];
   const [result] = await pool.execute(
     `INSERT INTO appointments (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`,
     cols.map(k => k === 'appointment_no' ? code : (req.body[k] === '' ? null : (req.body[k] ?? null)))
@@ -261,14 +402,31 @@ app.post('/api/appointments', auth(), async (req, res) => {
 });
 
 app.put('/api/appointments/:id', auth(), async (req, res) => {
+  const [existingRows] = await pool.execute('SELECT * FROM appointments WHERE id = ?', [req.params.id]);
+  if (!existingRows.length) return res.status(404).json({ message: 'Appointment not found' });
+  const existing = existingRows[0];
+  const effective = { ...existing, ...req.body };
+  if (req.body.appointment_date !== undefined && !isPlainDate(req.body.appointment_date)) {
+    return res.status(400).json({ message: 'appointment_date must use YYYY-MM-DD' });
+  }
+  if (effective.status === 'cancelled') {
+    const allowed = ['client_id','contact_id','staff_id','service_id','room_id','is_walk_in','appointment_date','start_time','end_time','purpose','mode','status','notes'];
+    const cols = allowed.filter(k => req.body[k] !== undefined);
+    await pool.execute(
+      `UPDATE appointments SET ${cols.map(k => `${k} = ?`).join(',')} WHERE id = ?`,
+      [...cols.map(k => req.body[k] === '' ? null : req.body[k]), req.params.id]
+    );
+    const [rows] = await pool.execute('SELECT * FROM appointments WHERE id = ?', [req.params.id]);
+    return res.json(rows[0]);
+  }
   const [conflicts] = await pool.execute(
     `SELECT id FROM appointments
      WHERE staff_id = ? AND appointment_date = ? AND status <> 'cancelled' AND id <> ?
        AND start_time < ? AND end_time > ?`,
-    [req.body.staff_id, req.body.appointment_date, req.params.id, req.body.end_time, req.body.start_time]
+    [effective.staff_id, effective.appointment_date, req.params.id, effective.end_time, effective.start_time]
   );
   if (conflicts.length) return res.status(409).json({ message: 'Staff has an overlapping appointment' });
-  const allowed = ['client_id','contact_id','staff_id','appointment_date','start_time','end_time','purpose','mode','status','notes'];
+  const allowed = ['client_id','contact_id','staff_id','service_id','room_id','is_walk_in','appointment_date','start_time','end_time','purpose','mode','status','notes'];
   const cols = allowed.filter(k => req.body[k] !== undefined);
   await pool.execute(
     `UPDATE appointments SET ${cols.map(k => `${k} = ?`).join(',')} WHERE id = ?`,
@@ -381,6 +539,29 @@ app.get('/api/dashboard', auth(), async (req, res) => {
   });
 });
 
+app.get('/api/calendar', auth(), async (req, res) => {
+  const start = String(req.query.start || '').trim();
+  const end = String(req.query.end || '').trim();
+  if (!start || !end) return res.status(400).json({ message: 'start and end dates are required' });
+  if (!isPlainDate(start) || !isPlainDate(end)) {
+    return res.status(400).json({ message: 'start and end must use YYYY-MM-DD' });
+  }
+  const [rows] = await pool.execute(
+    `SELECT a.id,a.appointment_no,a.appointment_date,a.start_time,a.end_time,a.status,a.purpose,
+            a.is_walk_in,a.source,a.staff_id,a.service_id,a.room_id,
+            c.name AS client_name,s.name AS staff_name,r.name AS room_name,sv.name AS service_name
+     FROM appointments a
+     LEFT JOIN clients c ON c.id=a.client_id
+     LEFT JOIN staff s ON s.id=a.staff_id
+     LEFT JOIN rooms r ON r.id=a.room_id
+     LEFT JOIN services sv ON sv.id=a.service_id
+     WHERE a.appointment_date >= ? AND a.appointment_date <= ?
+     ORDER BY a.appointment_date,a.start_time`,
+    [start, end]
+  );
+  res.json(rows);
+});
+
 // Client detail aggregates.
 app.get('/api/clients/:id/view', auth(), async (req, res) => {
   const [clientRows] = await pool.execute('SELECT * FROM clients WHERE id = ?', [req.params.id]);
@@ -404,8 +585,289 @@ app.get('/api/options', auth(), async (req, res) => {
   const [staff] = await pool.execute("SELECT id,staff_code,name,role,status FROM staff WHERE status='active'");
   const [clients] = await pool.execute("SELECT id,client_code,name FROM clients WHERE status='active'");
   const [plans] = await pool.execute("SELECT id,plan_name,duration_days,price,discount_percent,status FROM membership_plans");
-  res.json({ staff, clients, plans });
+  const [services] = await pool.execute("SELECT id,name,duration_minutes,price,status FROM services WHERE status='active'");
+  const [rooms] = await pool.execute("SELECT id,name,capacity,status FROM rooms WHERE status='active'");
+  res.json({ staff, clients, plans, services, rooms });
 });
+
+app.get('/api/public/services', async (req, res) => {
+  const [rows] = await pool.execute(
+    'SELECT id,name,duration_minutes,price FROM services WHERE status = ? ORDER BY name',
+    ['active']
+  );
+  res.json(rows);
+});
+
+app.get('/api/staff-timing-week', auth(), async (req, res) => {
+  const start = String(req.query.start || '').trim();
+  const end = String(req.query.end || '').trim();
+  if (!start || !end) return res.status(400).json({ message: 'start and end dates are required' });
+  const [availability] = await pool.execute(
+    `SELECT sa.staff_id,sa.day_of_week,sa.start_time,sa.end_time
+     FROM staff_availability sa
+     JOIN staff s ON s.id=sa.staff_id
+     WHERE s.status='active'
+     ORDER BY sa.staff_id,sa.day_of_week,sa.start_time`
+  );
+  const [blocks] = await pool.execute(
+    `SELECT sb.staff_id,
+            DATE_FORMAT(sb.from_datetime,'%Y-%m-%d %H:%i:%s') AS from_datetime,
+            DATE_FORMAT(sb.to_datetime,'%Y-%m-%d %H:%i:%s') AS to_datetime,
+            sb.reason
+     FROM staff_blocks sb
+     JOIN staff s ON s.id=sb.staff_id
+     WHERE s.status='active' AND sb.from_datetime < ? AND sb.to_datetime > ?
+     ORDER BY sb.staff_id,sb.from_datetime`,
+    [`${end} 23:59:59`, `${start} 00:00:00`]
+  );
+  res.json({ availability, blocks });
+});
+
+app.get('/api/public/services/:id/staff', async (req, res) => {
+  const [rows] = await pool.execute(
+    `SELECT s.id,s.name FROM staff s
+     JOIN staff_services ss ON ss.staff_id=s.id
+     WHERE ss.service_id=? AND s.status='active'
+     ORDER BY s.name`,
+    [req.params.id]
+  );
+  res.json(rows);
+});
+
+app.get('/api/public/slots', async (req, res) => {
+  const serviceId = Number(req.query.service_id);
+  const staffId = req.query.staff_id ? Number(req.query.staff_id) : null;
+  const date = String(req.query.date || '');
+  if (!serviceId || !date) return res.status(400).json({ message: 'service_id and date are required' });
+  if (!isPlainDate(date)) return res.status(400).json({ message: 'date must use YYYY-MM-DD' });
+  const [services] = await pool.execute(
+    'SELECT id,duration_minutes FROM services WHERE id=? AND status=?',
+    [serviceId, 'active']
+  );
+  if (!services.length) return res.status(404).json({ message: 'Service not found' });
+
+  const day = dayOfWeekPlainDate(date);
+  let staffQuery = `SELECT DISTINCT s.id,s.name FROM staff s
+    JOIN staff_services ss ON ss.staff_id=s.id
+    JOIN staff_availability sa ON sa.staff_id=s.id
+    WHERE ss.service_id=? AND s.status='active' AND sa.day_of_week=?`;
+  const staffParams = [serviceId, day];
+  if (staffId) {
+    staffQuery += ' AND s.id=?';
+    staffParams.push(staffId);
+  }
+  const [staffRows] = await pool.execute(staffQuery, staffParams);
+  const [settings] = await pool.execute(
+    "SELECT setting_value FROM booking_settings WHERE setting_key='staff_limit_per_slot'"
+  );
+  const staffLimit = Math.max(1, Number(settings[0]?.setting_value || 1));
+  const [rooms] = await pool.query("SELECT id,capacity FROM rooms WHERE status='active'");
+  const slots = [];
+  const slotLength = 60;
+  for (const staff of staffRows) {
+    const [availability] = await pool.execute(
+      'SELECT start_time,end_time FROM staff_availability WHERE staff_id=? AND day_of_week=?',
+      [staff.id, day]
+    );
+    for (const hours of availability) {
+      let cursor = timeToMinutes(hours.start_time);
+      const end = timeToMinutes(hours.end_time);
+      while (cursor + slotLength <= end) {
+        const time = minutesToTime(cursor);
+        const slotDateTime = `${date} ${time}:00`;
+        const slotEnd = `${date} ${minutesToTime(cursor + slotLength)}:00`;
+        const slotKey = `${date} ${time}`;
+        if (slotKey <= istNowString()) {
+          cursor += slotLength;
+          continue;
+        }
+        const [[blockCount]] = await pool.query(
+          `SELECT COUNT(*) AS value FROM staff_blocks
+           WHERE staff_id=? AND from_datetime < ? AND to_datetime > ?`,
+          [staff.id, slotEnd, slotDateTime]
+        );
+        const [[staffCount]] = await pool.query(
+          `SELECT COUNT(*) AS value FROM appointments
+           WHERE staff_id=? AND appointment_date=? AND status<> 'cancelled'
+             AND start_time < ? AND end_time > ?`,
+          [staff.id, date, minutesToTime(cursor + slotLength), time]
+        );
+        const staffRemaining = Math.max(0, staffLimit - Number(staffCount.value));
+        if (!Number(blockCount.value) && staffRemaining > 0) {
+          const existing = slots.find(item => item.time === time);
+          if (existing) existing.staff_remaining += staffRemaining;
+          else slots.push({ time, staff_remaining: staffRemaining, room_remaining: 0 });
+        }
+        cursor += slotLength;
+      }
+    }
+  }
+  for (const slot of slots) {
+    let roomRemaining = 0;
+    const slotEnd = minutesToTime(timeToMinutes(slot.time) + 60);
+    for (const room of rooms) {
+      const [[row]] = await pool.query(
+        `SELECT COUNT(*) AS value FROM appointments
+         WHERE room_id=? AND appointment_date=? AND status<> 'cancelled'
+           AND start_time < ? AND end_time > ?`,
+        [room.id, date, slotEnd, slot.time]
+      );
+      roomRemaining += Math.max(0, Number(room.capacity) - Number(row.value));
+    }
+    slot.room_remaining = roomRemaining;
+    slot.remaining = Math.min(slot.staff_remaining, slot.room_remaining);
+  }
+  const availableSlots = slots
+    .filter(slot => slot.remaining > 0)
+    .map(({ staff_remaining, room_remaining, ...slot }) => slot);
+  res.json(availableSlots.sort((a,b)=>a.time.localeCompare(b.time)));
+});
+
+app.post('/api/public/bookings', async (req, res) => {
+  const { service_id, staff_id, date, time, name, phone } = req.body;
+  if (!service_id || !date || !time || !name || !phone) {
+    return res.status(400).json({ message: 'service_id, date, time, name and phone are required' });
+  }
+  if (!isPlainDate(date)) {
+    return res.status(400).json({ message: 'date must use YYYY-MM-DD' });
+  }
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    if (!isValidDateTime(date, time) || `${date} ${time}` <= istNowString()) {
+      throw new Error('Past time slots cannot be booked');
+    }
+    const [services] = await connection.execute(
+      'SELECT id,duration_minutes FROM services WHERE id=? AND status=?',
+      [service_id, 'active']
+    );
+    if (!services.length) return res.status(404).json({ message: 'Service not found' });
+    const startMinutes = timeToMinutes(time);
+    const endTime = minutesToTime(startMinutes + 60);
+    const [staffRows] = await connection.execute(
+      `SELECT s.id FROM staff s JOIN staff_services ss ON ss.staff_id=s.id
+       JOIN staff_availability sa ON sa.staff_id=s.id
+       WHERE ss.service_id=? AND s.status='active' AND sa.day_of_week=?
+         AND sa.start_time<=? AND sa.end_time>=?
+         ${staff_id ? 'AND s.id=?' : ''}
+       ORDER BY s.id
+       FOR UPDATE`,
+      staff_id
+        ? [service_id, dayOfWeekPlainDate(date), time, endTime, staff_id]
+        : [service_id, dayOfWeekPlainDate(date), time, endTime]
+    );
+    if (!staffRows.length) throw new Error('No suitable staff is available');
+    const [settings] = await connection.execute(
+      "SELECT setting_value FROM booking_settings WHERE setting_key='staff_limit_per_slot'"
+    );
+    const staffLimit = Math.max(1, Number(settings[0]?.setting_value || 1));
+    let selectedStaff = null;
+    for (const staff of staffRows) {
+      const [blocks] = await connection.execute(
+        'SELECT id FROM staff_blocks WHERE staff_id=? AND from_datetime<? AND to_datetime>? FOR UPDATE',
+        [staff.id, `${date} ${endTime}:00`, `${date} ${time}:00`]
+      );
+      const [appointments] = await connection.execute(
+        `SELECT id FROM appointments WHERE staff_id=? AND appointment_date=? AND status<> 'cancelled'
+         AND start_time<? AND end_time>? FOR UPDATE`,
+        [staff.id, date, endTime, time]
+      );
+      if (!blocks.length && appointments.length < staffLimit) {
+        selectedStaff = staff.id;
+        break;
+      }
+    }
+    if (!selectedStaff) throw new Error('The selected slot is full');
+
+    const [rooms] = await connection.execute(
+      "SELECT id,capacity FROM rooms WHERE status='active' ORDER BY id FOR UPDATE"
+    );
+    let selectedRoom = null;
+    let roomRemaining = 0;
+    for (const room of rooms) {
+      const [roomAppointments] = await connection.execute(
+        `SELECT id FROM appointments WHERE room_id=? AND appointment_date=? AND status<> 'cancelled'
+         AND start_time<? AND end_time>? FOR UPDATE`,
+        [room.id, date, endTime, time]
+      );
+      if (roomAppointments.length < room.capacity) {
+        if (!selectedRoom) selectedRoom = room.id;
+        roomRemaining += room.capacity - roomAppointments.length;
+      }
+    }
+    if (!selectedRoom || roomRemaining < 1) throw new Error('All rooms are full for this slot');
+
+    let [clients] = await connection.execute('SELECT id FROM clients WHERE phone=? LIMIT 1', [String(phone)]);
+    let clientId;
+    if (clients.length) clientId = clients[0].id;
+    else {
+      const code = await nextCode('clients', 'client_code', 'CLT');
+      const [clientResult] = await connection.execute(
+        `INSERT INTO clients (client_code,name,phone,status) VALUES (?,?,?,?)`,
+        [code, name, String(phone), 'active']
+      );
+      clientId = clientResult.insertId;
+    }
+    const code = await nextCode('appointments', 'appointment_no', 'APT');
+    await connection.execute(
+      `INSERT INTO appointments
+       (appointment_no,client_id,staff_id,service_id,room_id,is_walk_in,source,appointment_date,start_time,end_time,status)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      [code, clientId, selectedStaff, service_id, selectedRoom, 0, 'public', date, time, endTime, 'scheduled']
+    );
+    await connection.commit();
+    const whatsapp = await sendWhatsAppConfirmation({ phone, name, date, time, endTime });
+    res.status(201).json({
+      message: 'Booking confirmed',
+      date,
+      time,
+      end_time: endTime,
+      whatsapp
+    });
+  } catch (error) {
+    await connection.rollback();
+    res.status(409).json({ message: error.message || 'Booking failed' });
+  } finally {
+    connection.release();
+  }
+});
+
+function timeToMinutes(value) {
+  const [hours, minutes] = String(value).slice(0,5).split(':').map(Number);
+  return hours * 60 + minutes;
+}
+
+function minutesToTime(value) {
+  const hours = Math.floor(value / 60);
+  const minutes = value % 60;
+  return `${String(hours).padStart(2,'0')}:${String(minutes).padStart(2,'0')}`;
+}
+
+function istNowString() {
+  const now = new Date();
+  const ist = new Date(now.getTime() + (5.5 * 60 * 60 * 1000));
+  return ist.toISOString().slice(0,16).replace('T',' ');
+}
+
+function isValidDateTime(date, time) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return false;
+  const [hours, minutes] = time.split(':').map(Number);
+  return hours <= 23 && minutes === 0 && isPlainDate(date);
+}
+
+function isPlainDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return false;
+  const [year, month, day] = String(value).split('-').map(Number);
+  const candidate = new Date(Date.UTC(year, month - 1, day));
+  return candidate.getUTCFullYear() === year &&
+    candidate.getUTCMonth() === month - 1 &&
+    candidate.getUTCDate() === day;
+}
+
+function dayOfWeekPlainDate(value) {
+  const [year, month, day] = String(value).split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+}
 
 app.put('/api/bookings/:id', auth(), async (req, res) => {
   if (!req.body.from_datetime || !req.body.to_datetime || new Date(req.body.to_datetime) <= new Date(req.body.from_datetime)) {
