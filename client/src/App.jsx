@@ -7,12 +7,25 @@ import {
   Plus, Pencil, Eye, Trash2, ChevronLeft, ChevronRight
 } from 'lucide-react';
 
+const AUTH_CHANGE_EVENT = 'crm:auth-change';
+
 axios.defaults.baseURL = '';
 axios.interceptors.request.use((config) => {
   const token = localStorage.getItem('crm_token');
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
+axios.interceptors.response.use(
+  response => response,
+  error => {
+    if (error.response?.status === 401 && error.config?.url !== '/api/auth/login') {
+      localStorage.removeItem('crm_token');
+      localStorage.removeItem('crm_staff');
+      window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
+    }
+    return Promise.reject(error);
+  }
+);
 
 const menu = [
   ['Dashboard', '/dashboard', LayoutDashboard],
@@ -94,6 +107,7 @@ function Login() {
       const {data}=await axios.post('/api/auth/login',{email,password});
       localStorage.setItem('crm_token',data.token);
       localStorage.setItem('crm_staff',JSON.stringify(data.staff));
+      window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
       navigate('/dashboard');
     } catch (err) { setError(err.response?.data?.message || 'Login failed'); }
   };
@@ -112,7 +126,7 @@ function Layout({children}) {
   const [open,setOpen]=useState(false);
   const navigate=useNavigate();
   const staff=JSON.parse(localStorage.getItem('crm_staff')||'{}');
-  const logout=()=>{ localStorage.removeItem('crm_token'); localStorage.removeItem('crm_staff'); navigate('/login'); };
+  const logout=()=>{ localStorage.removeItem('crm_token'); localStorage.removeItem('crm_staff'); window.dispatchEvent(new Event(AUTH_CHANGE_EVENT)); navigate('/login'); };
   return <div className="min-h-screen bg-light">
     <aside className={`fixed inset-y-0 left-0 z-40 w-64 bg-sidebar text-white transition-transform ${open?'translate-x-0':'-translate-x-full'} lg:translate-x-0`}>
       <div className="flex h-16 items-center justify-between px-5">
@@ -312,7 +326,12 @@ function MembershipPlans() {
 }
 
 export default function App() {
-  const token=localStorage.getItem('crm_token');
+  const [token,setToken]=useState(()=>localStorage.getItem('crm_token'));
+  useEffect(()=>{
+    const syncAuth=()=>setToken(localStorage.getItem('crm_token'));
+    window.addEventListener(AUTH_CHANGE_EVENT,syncAuth);
+    return ()=>window.removeEventListener(AUTH_CHANGE_EVENT,syncAuth);
+  },[]);
   if(!token&&window.location.pathname!=='/login') return <Navigate to="/login" replace />;
   return <Routes>
     <Route path="/login" element={<Login/>}/>
