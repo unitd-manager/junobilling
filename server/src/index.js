@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import dotenv from 'dotenv';
 import { pool } from './db.js';
+import { mountPos } from './pos.js';
 
 dotenv.config({ path: new URL('../../.env', import.meta.url) });
 const app = express();
@@ -157,7 +158,7 @@ function crud(table, codeColumn, prefix, roles = []) {
   if (!['contacts','appointments','bookings','orders','memberships'].includes(table)) app.post(`/api/${table}`, auth(roles), async (req, res) => {
     const body = { ...req.body };
     if (table === 'staff' && !body.password) {
-      return res.status(400).json({ message: 'Password is required for a new staff account' });
+      return res.status(400).json({ message: 'Password is required for a new employee account' });
     }
     if (codeColumn) body[codeColumn] = await nextCode(table, codeColumn, prefix);
     delete body.id;
@@ -237,7 +238,7 @@ function crud(table, codeColumn, prefix, roles = []) {
   });
 }
 
-crud('staff', 'staff_code', 'STF', ['admin']);
+crud('staff', 'staff_code', 'EMP', ['admin']);
 crud('clients', 'client_code', 'CLT');
 crud('contacts', null, null);
 crud('enquiries', 'enquiry_no', 'ENQ');
@@ -390,7 +391,7 @@ app.post('/api/appointments', auth(), async (req, res) => {
        AND start_time < ? AND end_time > ?`,
     [req.body.staff_id, req.body.appointment_date, req.body.end_time, req.body.start_time]
   );
-  if (conflicts.length) return res.status(409).json({ message: 'Staff has an overlapping appointment' });
+  if (conflicts.length) return res.status(409).json({ message: 'Employee has an overlapping appointment' });
   const code = await nextCode('appointments', 'appointment_no', 'APT');
   const cols = ['appointment_no','client_id','contact_id','staff_id','service_id','room_id','is_walk_in','appointment_date','start_time','end_time','purpose','mode','status','notes'];
   const [result] = await pool.execute(
@@ -425,8 +426,8 @@ app.put('/api/appointments/:id', auth(), async (req, res) => {
        AND start_time < ? AND end_time > ?`,
     [effective.staff_id, effective.appointment_date, req.params.id, effective.end_time, effective.start_time]
   );
-  if (conflicts.length) return res.status(409).json({ message: 'Staff has an overlapping appointment' });
-  const allowed = ['client_id','contact_id','staff_id','service_id','room_id','is_walk_in','appointment_date','start_time','end_time','purpose','mode','status','notes'];
+  if (conflicts.length) return res.status(409).json({ message: 'Employee has an overlapping appointment' });
+  const allowed = ['client_id','contact_id','staff_id','appointment_date','start_time','end_time','purpose','mode','status','notes'];
   const cols = allowed.filter(k => req.body[k] !== undefined);
   await pool.execute(
     `UPDATE appointments SET ${cols.map(k => `${k} = ?`).join(',')} WHERE id = ?`,
@@ -970,4 +971,5 @@ app.put('/api/orders/:id', auth(), async (req, res) => {
 });
 
 const port = Number(process.env.PORT || 5000);
+mountPos(app, auth);
 app.listen(port, () => console.log(`CRM API listening on http://localhost:${port}`));

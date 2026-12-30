@@ -15,3 +15,11 @@ body { margin: 0; min-width: 320px; }
 table { @apply w-full border-collapse text-sm; }
 th { @apply border-b bg-blue-50 px-4 py-3 text-left text-xs font-semibold uppercase text-slate-600; }
 td { @apply border-b border-slate-100 px-4 py-3; }
+
+@media print {
+  body * { visibility: hidden; }
+  .pos-receipt, .pos-receipt * { visibility: visible; }
+  .pos-receipt { position: absolute; left: 0; top: 0; width: 100%; max-width: none; }
+  .pos-overlay { position: static; background: white; padding: 0; overflow: visible; }
+  .pos-actions, .pos-actions * { display: none !important; }
+}

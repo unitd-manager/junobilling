@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import axios from 'axios';
+import PosPage from './PosPage';
 import {
   LayoutDashboard, Users, UserRound, Search, PhoneCall, CalendarDays,
   CalendarCheck, ClipboardList, BadgeIndianRupee, IdCard, Menu, X, LogOut,
@@ -40,8 +41,9 @@ const menu = [
   ['Staff Timing', '/staff-timing', Clock3],
   ['Bookings', '/bookings', CalendarCheck],
   ['Orders', '/orders', ClipboardList],
+  ['POS Billing', '/pos', BadgeIndianRupee],
   ['Memberships', '/memberships', BadgeIndianRupee],
-  ['Staff', '/staff', IdCard]
+  ['Employees', '/staff', IdCard]
 ];
 
 const statusOptions = {
@@ -61,7 +63,7 @@ const fields = {
     ['name','Name','text','required'], ['client_type','Type','select','individual|company'], ['email','Email','email'],
     ['phone','Phone','text','required'], ['gst_no','GST No','text'], ['address','Address','textarea'],
     ['city','City','text'], ['state','State','text'], ['pincode','Pincode','text'],
-    ['assigned_staff_id','Assigned Staff','staff'], ['status','Status','select','active|inactive'], ['notes','Notes','textarea']
+    ['assigned_staff_id','Assigned Employee','staff'], ['status','Status','select','active|inactive'], ['notes','Notes','textarea']
   ],
   contacts: [
     ['client_id','Client','client','required'], ['name','Name','text','required'], ['designation','Designation','text'],
@@ -72,24 +74,23 @@ const fields = {
     ['name','Name','text','required'], ['phone','Phone','text','required'], ['email','Email','email'],
     ['source','Source','select','website|phone|walk_in|whatsapp|referral|social|other'],
     ['subject','Subject','text','required'], ['description','Description','textarea'],
-    ['assigned_staff_id','Assigned Staff','staff'], ['follow_up_date','Follow-up Date','date'],
+    ['assigned_staff_id','Assigned Employee','staff'], ['follow_up_date','Follow-up Date','date'],
     ['status','Status','select','new|contacted|follow_up|converted|lost']
   ],
   appointments: [
     ['client_id','Client','client','required'], ['contact_id','Contact','contact'], ['staff_id','Staff','staff','required'],
-    ['service_id','Service','service'], ['room_id','Room','room'], ['is_walk_in','Walk-in','boolean'],
     ['appointment_date','Date','date','required'], ['start_time','Start Time','time','required'], ['end_time','End Time','time','required'],
     ['purpose','Purpose','text'], ['mode','Mode','select','in_person|phone|online'],
     ['status','Status','select','scheduled|completed|cancelled|no_show'], ['notes','Notes','textarea']
   ],
   bookings: [
-    ['client_id','Client','client','required'], ['staff_id','Staff','staff'], ['service_name','Service','text','required'],
+    ['client_id','Client','client','required'], ['staff_id','Employee','staff'], ['service_name','Service','text','required'],
     ['booking_date','Booking Date','date','required'], ['from_datetime','From','datetime-local','required'],
     ['to_datetime','To','datetime-local','required'], ['persons','Persons','number'], ['total_amount','Total','number'],
     ['advance_amount','Advance','number'], ['status','Status','select','pending|confirmed|completed|cancelled'], ['notes','Notes','textarea']
   ],
   orders: [
-    ['client_id','Client','client','required'], ['staff_id','Staff','staff'], ['order_date','Order Date','date','required'],
+    ['client_id','Client','client','required'], ['staff_id','Employee','staff'], ['order_date','Order Date','date','required'],
     ['delivery_date','Delivery Date','date'], ['discount','Discount','number'], ['tax','Tax','number'],
     ['payment_status','Payment','select','unpaid|partial|paid'], ['status','Status','select','pending|processing|completed|cancelled']
   ],
@@ -98,7 +99,7 @@ const fields = {
     ['amount_paid','Amount Paid','number'], ['status','Status','select','active|expired|cancelled']
   ],
   staff: [
-    ['staff_code','Staff Code','text','readOnly'], ['name','Name','text','required'], ['email','Email','email','required'],
+    ['staff_code','Employee Code','text','readOnly'], ['name','Name','text','required'], ['email','Email','email','required'],
     ['phone','Phone','text'], ['password','Password','password'], ['role','Role','select','admin|manager|staff'],
     ['department','Department','text'], ['joining_date','Joining Date','date'], ['status','Status','select','active|inactive']
   ],
@@ -144,7 +145,7 @@ function Layout({children}) {
         <b className="text-xl">CRM</b><button className="lg:hidden" onClick={()=>setOpen(false)}><X /></button>
       </div>
       <nav className="space-y-1 px-3">
-        {menu.filter(([name])=>name!== 'Staff' || staff.role==='admin').map(([name,path,Icon])=>
+        {menu.filter(([name])=>name!== 'Employees' || staff.role==='admin').map(([name,path,Icon])=>
           <Link key={path} to={path} onClick={()=>setOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-blue-100 hover:bg-blue-800">
             <Icon size={18}/>{name}
           </Link>)}
@@ -225,9 +226,8 @@ function Field({field,value,onChange,options,disabledReadOnly}) {
   const [key,label,type,extra]=field;
   if (type==='select') return <div><label className="label">{label}</label><select className="input" value={value??''} onChange={e=>onChange(key,e.target.value)} required={extra?.includes('required')}>
     <option value="">Select</option>{(extra||'').split('|').filter(Boolean).map(v=><option key={v} value={v}>{v}</option>)}</select></div>;
-  if (type==='staff'||type==='client'||type==='plan'||type==='contact'||type==='service'||type==='room') {
-    const list = type==='staff'?options.staff:type==='client'?options.clients:type==='plan'?options.plans:
-      type==='service'?options.services:type==='room'?options.rooms:options.contacts||[];
+  if (type==='staff'||type==='client'||type==='plan'||type==='contact') {
+    const list = type==='staff'?options.staff:type==='client'?options.clients:type==='plan'?options.plans:options.contacts||[];
     return <div><label className="label">{label}</label><select className="input" value={value??''} onChange={e=>onChange(key,e.target.value)} required={extra==='required'}>
       <option value="">Select</option>{list.map(x=><option key={x.id} value={x.id}>{x.name||x.plan_name||x.staff_code||x.id}</option>)}</select></div>;
   }
@@ -238,7 +238,7 @@ function Field({field,value,onChange,options,disabledReadOnly}) {
 }
 
 function ModulePage({module}) {
-  const title=module[0].toUpperCase()+module.slice(1);
+  const title=module==='staff'?'Employees':module[0].toUpperCase()+module.slice(1);
   const [rows,setRows]=useState([]);
   const [options,setOptions]=useState({staff:[],clients:[],plans:[],contacts:[],services:[],rooms:[]});
   const [search,setSearch]=useState('');
@@ -298,6 +298,11 @@ function ModulePage({module}) {
     :module==='rooms'? ['name','capacity','status']
     :module==='appointments'? ['appointment_no','client_name','staff_name','service_name','room_name','is_walk_in','appointment_date','start_time','status']
     :['booking_no','client_id','service_name','booking_date','status'];
+  const displayCell=(row,key)=>{
+    if (key==='is_primary') return row[key]?'Yes':'No';
+    if (key==='staff_id') return options.staff.find(staff=>String(staff.id)===String(row[key]))?.name||'-';
+    return String(row[key]??'-');
+  };
   return <div>
     <div className="mb-5 flex items-center justify-between"><h1 className="text-2xl font-bold">{title}</h1><button className="btn-primary" onClick={openAdd}><Plus size={16} className="mr-1"/>Add {title.slice(0,-1)}</button></div>
     {module==='membership_plans' && null}
@@ -306,9 +311,7 @@ function ModulePage({module}) {
       {statusOptions[module] && <select className="input md:w-48" value={status} onChange={e=>{setStatus(e.target.value);setPage(1)}}><option value="">All statuses</option>{statusOptions[module].map(v=><option key={v} value={v}>{v}</option>)}</select>}
     </div>
     <div className="table-wrap"><table><thead><tr>{first.map(k=><th key={k}>{k.replaceAll('_',' ')}</th>)}<th>Actions</th></tr></thead><tbody>
-      {rows.map(row=><tr key={row.id}>{first.map(k=><td key={k}>{k==='is_primary'||k==='is_walk_in'? (row[k]? 'Yes':'No') :
-          k==='appointment_date'||k==='date_of_birth'||k==='follow_up_date'||k==='start_date'||k==='end_date'||k==='booking_date'||k==='order_date'||k==='delivery_date'? formatDate(row[k]) :
-          String(row[k]??'-')}</td>)}
+      {rows.map(row=><tr key={row.id}>{first.map(k=><td key={k}>{k==='is_primary'? (row[k]? 'Yes':'No') : String(row[k]??'-')}</td>)}
         <td><div className="flex gap-2">
           {module==='enquiries' && row.status!=='converted' && <button className="btn-secondary" onClick={()=>convert(row)}>Convert</button>}
           {module==='clients' && <button className="btn-secondary" onClick={()=>navigate(`/clients/${row.id}`)}><Eye size={15}/></button>}
@@ -359,6 +362,7 @@ function ClientView() {
     ['Contacts',data.contacts],['Appointments',data.appointments],['Bookings',data.bookings],['Orders',data.orders],['Memberships',data.memberships]
   ];
   return <div><h1 className="mb-5 text-2xl font-bold">{data.client.name}</h1>
+    <Link className="btn-secondary mb-4" to={'/pos?client_id='+id}>View POS billing history</Link>
     <div className="card mb-5 grid gap-3 p-5 md:grid-cols-3"><div><b>Code:</b> {data.client.client_code}</div><div><b>Phone:</b> {data.client.phone}</div><div><b>Email:</b> {data.client.email||'-'}</div></div>
     {sections.map(([title,rows])=><div key={title} className="card mb-4 p-5"><h2 className="mb-3 font-bold">{title}</h2>{rows.length?<pre className="overflow-x-auto whitespace-pre-wrap text-sm">{JSON.stringify(rows,null,2)}</pre>:<p className="text-sm text-slate-500">No records</p>}</div>)}
   </div>;
@@ -777,7 +781,6 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Navigate to="/dashboard"/>}/>
         <Route path="/dashboard" element={<Dashboard/>}/>
-        <Route path="/calendar" element={<CalendarPage/>}/>
         {['enquiries','clients','contacts','appointments','bookings','orders','memberships','staff'].map(module=><Route key={module} path={`/${module}`} element={<>{module==='memberships'&&<MembershipPlans/>}<ModulePage module={module}/></>}/>)}
         <Route path="/services" element={<ServicesPage/>}/>
         <Route path="/rooms" element={<ModulePage module="rooms"/>}/>

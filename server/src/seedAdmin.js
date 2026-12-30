@@ -16,7 +16,7 @@ if (rows.length) {
 const password_hash = await bcrypt.hash(password, 10);
 await pool.execute(
   'INSERT INTO staff (staff_code,name,email,password_hash,role,status) VALUES (?,?,?,?,?,?)',
-  ['STF0001', 'Administrator', email, password_hash, 'admin', 'active']
+  ['EMP0001', 'Administrator', email, password_hash, 'admin', 'active']
 );
 console.log('Created admin staff:', email);
 process.exit(0);
