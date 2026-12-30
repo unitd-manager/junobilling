@@ -100,7 +100,7 @@ function Checkout({catalog,staff,onError,onComplete}) {
           <div className="flex justify-between"><b>{p?.name}</b><button className="text-sm text-red-700" onClick={()=>setItems(old=>old.filter((_,j)=>i!==j))}>Remove</button></div>
           <div className="grid grid-cols-2 gap-2">
             <div><label className="label">Quantity</label><input className="input" type="number" min="1" max="1000" value={x.quantity} onChange={e=>change(i,'quantity',e.target.value)}/></div>
-            <div><label className="label">Staff</label><select className="input" value={x.staff_id} onChange={e=>change(i,'staff_id',e.target.value)}><option value="">Unassigned</option>{staff.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
+            <div><label className="label">Employee</label><select className="input" value={x.staff_id} onChange={e=>change(i,'staff_id',e.target.value)}><option value="">Unassigned</option>{staff.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
           </div>
           {p?.kind==='service' && entitlements.some(e=>e.service_id===p.id) && <select className="input" value={x.entitlement_id} onChange={e=>change(i,'entitlement_id',e.target.value)}>
             <option value="">Charge normally</option>{entitlements.filter(e=>e.service_id===p.id).map(e=><option key={e.id} value={e.id}>Use package #{e.id} ({e.remaining} left)</option>)}</select>}
@@ -203,6 +203,6 @@ function Reports({onError}) {
   return <section className="card space-y-4 p-5"><h2 className="text-xl font-semibold">All time net sales</h2>
     <p>Paid invoices: {data.summary.sales_count} · Sales: {rupee(data.summary.net_sales)} · GST: {rupee(data.summary.net_tax)}</p>
     <h3 className="font-semibold">Payments</h3>{data.payments.map(p=><p key={p.method}>{p.method}: {rupee(p.amount)}</p>)}
-    <h3 className="font-semibold">Staff commission</h3>{data.commissions.map(s=><p key={s.id}>{s.name}: {rupee(s.commission)}</p>)}
+    <h3 className="font-semibold">Employee commission</h3>{data.commissions.map(s=><p key={s.id}>{s.name}: {rupee(s.commission)}</p>)}
   </section>;
 }

@@ -70,7 +70,7 @@ async function calculate(c, body, lock) {
     let staffId = null;
     if (item.staff_id) {
       const [staff] = await rows(c, "SELECT id FROM staff WHERE id = ? AND status = 'active'", [integer(item.staff_id, 'staff')]);
-      if (!staff) fail('Active staff not found');
+      if (!staff) fail('Active employee not found');
       staffId = staff.id;
     }
     if (p.kind === 'package' && !client) fail('Select a client to purchase a package');

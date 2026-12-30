@@ -38,7 +38,7 @@ const menu = [
   ['Orders', '/orders', ClipboardList],
   ['POS Billing', '/pos', BadgeIndianRupee],
   ['Memberships', '/memberships', BadgeIndianRupee],
-  ['Staff', '/staff', IdCard]
+  ['Employees', '/staff', IdCard]
 ];
 
 const statusOptions = {
@@ -56,7 +56,7 @@ const fields = {
     ['name','Name','text','required'], ['client_type','Type','select','individual|company'], ['email','Email','email'],
     ['phone','Phone','text','required'], ['gst_no','GST No','text'], ['address','Address','textarea'],
     ['city','City','text'], ['state','State','text'], ['pincode','Pincode','text'],
-    ['assigned_staff_id','Assigned Staff','staff'], ['status','Status','select','active|inactive'], ['notes','Notes','textarea']
+    ['assigned_staff_id','Assigned Employee','staff'], ['status','Status','select','active|inactive'], ['notes','Notes','textarea']
   ],
   contacts: [
     ['client_id','Client','client','required'], ['name','Name','text','required'], ['designation','Designation','text'],
@@ -67,23 +67,23 @@ const fields = {
     ['name','Name','text','required'], ['phone','Phone','text','required'], ['email','Email','email'],
     ['source','Source','select','website|phone|walk_in|whatsapp|referral|social|other'],
     ['subject','Subject','text','required'], ['description','Description','textarea'],
-    ['assigned_staff_id','Assigned Staff','staff'], ['follow_up_date','Follow-up Date','date'],
+    ['assigned_staff_id','Assigned Employee','staff'], ['follow_up_date','Follow-up Date','date'],
     ['status','Status','select','new|contacted|follow_up|converted|lost']
   ],
   appointments: [
-    ['client_id','Client','client','required'], ['contact_id','Contact','contact'], ['staff_id','Staff','staff','required'],
+    ['client_id','Client','client','required'], ['contact_id','Contact','contact'], ['staff_id','Employee','staff','required'],
     ['appointment_date','Date','date','required'], ['start_time','Start Time','time','required'], ['end_time','End Time','time','required'],
     ['purpose','Purpose','text'], ['mode','Mode','select','in_person|phone|online'],
     ['status','Status','select','scheduled|completed|cancelled|no_show'], ['notes','Notes','textarea']
   ],
   bookings: [
-    ['client_id','Client','client','required'], ['staff_id','Staff','staff'], ['service_name','Service','text','required'],
+    ['client_id','Client','client','required'], ['staff_id','Employee','staff'], ['service_name','Service','text','required'],
     ['booking_date','Booking Date','date','required'], ['from_datetime','From','datetime-local','required'],
     ['to_datetime','To','datetime-local','required'], ['persons','Persons','number'], ['total_amount','Total','number'],
     ['advance_amount','Advance','number'], ['status','Status','select','pending|confirmed|completed|cancelled'], ['notes','Notes','textarea']
   ],
   orders: [
-    ['client_id','Client','client','required'], ['staff_id','Staff','staff'], ['order_date','Order Date','date','required'],
+    ['client_id','Client','client','required'], ['staff_id','Employee','staff'], ['order_date','Order Date','date','required'],
     ['delivery_date','Delivery Date','date'], ['discount','Discount','number'], ['tax','Tax','number'],
     ['payment_status','Payment','select','unpaid|partial|paid'], ['status','Status','select','pending|processing|completed|cancelled']
   ],
@@ -92,7 +92,7 @@ const fields = {
     ['amount_paid','Amount Paid','number'], ['status','Status','select','active|expired|cancelled']
   ],
   staff: [
-    ['staff_code','Staff Code','text','readOnly'], ['name','Name','text','required'], ['email','Email','email','required'],
+    ['staff_code','Employee Code','text','readOnly'], ['name','Name','text','required'], ['email','Email','email','required'],
     ['phone','Phone','text'], ['password','Password','password'], ['role','Role','select','admin|manager|staff'],
     ['department','Department','text'], ['joining_date','Joining Date','date'], ['status','Status','select','active|inactive']
   ]
@@ -135,7 +135,7 @@ function Layout({children}) {
         <b className="text-xl">CRM</b><button className="lg:hidden" onClick={()=>setOpen(false)}><X /></button>
       </div>
       <nav className="space-y-1 px-3">
-        {menu.filter(([name])=>name!== 'Staff' || staff.role==='admin').map(([name,path,Icon])=>
+        {menu.filter(([name])=>name!== 'Employees' || staff.role==='admin').map(([name,path,Icon])=>
           <Link key={path} to={path} onClick={()=>setOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-blue-100 hover:bg-blue-800">
             <Icon size={18}/>{name}
           </Link>)}
@@ -166,7 +166,7 @@ function Modal({title,onClose,children}) {
 function Field({field,value,onChange,options,disabledReadOnly}) {
   const [key,label,type,extra]=field;
   if (type==='select') return <div><label className="label">{label}</label><select className="input" value={value??''} onChange={e=>onChange(key,e.target.value)} required={extra?.includes('required')}>
-    <option value="">Select</option>{(extra||'').split('|').filter(Boolean).map(v=><option key={v} value={v}>{v}</option>)}</select></div>;
+    <option value="">Select</option>{(extra||'').split('|').filter(Boolean).map(v=><option key={v} value={v}>{key==='role'&&v==='staff'?'Employee':v}</option>)}</select></div>;
   if (type==='staff') return <div><label className="label">{label}</label><select className="input" value={value??''} onChange={e=>onChange(key,e.target.value ? Number(e.target.value) : '')} required={extra==='required'}>
     <option value="">Select</option>{options.staff.map(staff=><option key={staff.id} value={staff.id}>{staff.name}</option>)}</select></div>;
   if (type==='client'||type==='plan'||type==='contact') {
@@ -181,7 +181,7 @@ function Field({field,value,onChange,options,disabledReadOnly}) {
 }
 
 function ModulePage({module}) {
-  const title=module[0].toUpperCase()+module.slice(1);
+  const title=module==='staff'?'Employees':module[0].toUpperCase()+module.slice(1);
   const [rows,setRows]=useState([]);
   const [options,setOptions]=useState({staff:[],clients:[],plans:[],contacts:[]});
   const [search,setSearch]=useState('');
@@ -251,7 +251,7 @@ function ModulePage({module}) {
       <div className="relative flex-1"><Search className="absolute left-3 top-2.5 text-slate-400" size={18}/><input className="input pl-9" placeholder="Search..." value={search} onChange={e=>setSearch(e.target.value)} onKeyDown={e=>e.key==='Enter'&&load()} /></div>
       {statusOptions[module] && <select className="input md:w-48" value={status} onChange={e=>{setStatus(e.target.value);setPage(1)}}><option value="">All statuses</option>{statusOptions[module].map(v=><option key={v} value={v}>{v}</option>)}</select>}
     </div>
-    <div className="table-wrap"><table><thead><tr>{first.map(k=><th key={k}>{k==='staff_id'?'Staff':k.replaceAll('_',' ')}</th>)}<th>Actions</th></tr></thead><tbody>
+    <div className="table-wrap"><table><thead><tr>{first.map(k=><th key={k}>{k==='staff_id'?'Employee':k==='staff_code'?'Employee Code':k.replaceAll('_',' ')}</th>)}<th>Actions</th></tr></thead><tbody>
       {rows.map(row=><tr key={row.id}>{first.map(k=><td key={k}>{displayCell(row,k)}</td>)}
         <td><div className="flex gap-2">
           {module==='enquiries' && row.status!=='converted' && <button className="btn-secondary" onClick={()=>convert(row)}>Convert</button>}
