@@ -112,8 +112,13 @@ function crud(table, codeColumn, prefix, roles = []) {
     const offset = (page - 1) * limit;
     const search = String(req.query.search || '').trim();
     const status = String(req.query.status || '').trim();
+    const staffId = String(req.query.staff_id || '').trim();
     const where = [];
     const params = [];
+    if (staffId && ['staff_availability', 'staff_blocks'].includes(table)) {
+      where.push('staff_id = ?');
+      params.push(staffId);
+    }
     if (search) {
       const searchCol = table === 'bookings' ? 'service_name'
         : table === 'membership_plans' ? 'plan_name'
@@ -199,6 +204,42 @@ function crud(table, codeColumn, prefix, roles = []) {
     delete body.password_hash;
     delete body.created_at;
     delete body.updated_at;
+    if (table === 'staff_availability') {
+      const normalizeTime = value => {
+        const match = String(value || '').trim().match(/^(\d{2}):(\d{2})(?::(\d{2}))?$/);
+        if (!match) return null;
+        const [, hours, minutes, seconds = '00'] = match;
+        if (Number(hours) > 23 || Number(minutes) > 59 || Number(seconds) > 59) return null;
+        return `${hours}:${minutes}:${seconds}`;
+      };
+      const startTime = normalizeTime(body.start_time);
+      const endTime = normalizeTime(body.end_time);
+      if (!startTime || !endTime) {
+        return res.status(400).json({ message: 'Start and end times must use HH:mm or HH:mm:ss' });
+      }
+      if (endTime <= startTime) {
+        return res.status(400).json({ message: 'End time must be after start time' });
+      }
+      const staffId = body.staff_id;
+      const dayOfWeek = body.day_of_week;
+      if (staffId === undefined || dayOfWeek === undefined) {
+        return res.status(400).json({ message: 'Staff and day are required' });
+      }
+      const [conflicts] = await pool.execute(
+        `SELECT id FROM staff_availability
+         WHERE staff_id = ? AND day_of_week = ? AND id <> ?
+           AND start_time < ? AND end_time > ?`,
+        [staffId, dayOfWeek, req.params.id, endTime, startTime]
+      );
+      if (conflicts.length) {
+        return res.status(409).json({ message: 'Working hours overlap another time range for this employee and day' });
+      }
+      body.start_time = startTime;
+      body.end_time = endTime;
+      for (const key of Object.keys(body)) {
+        if (!['staff_id','day_of_week','start_time','end_time'].includes(key)) delete body[key];
+      }
+    }
     const staffIds = table === 'services' && Array.isArray(body.staff_ids) ? body.staff_ids : null;
     if (table === 'services') delete body.staff_ids;
     if (body.password) body.password_hash = await bcrypt.hash(String(body.password), 10);
@@ -968,6 +1009,11 @@ app.put('/api/orders/:id', auth(), async (req, res) => {
   } finally {
     connection.release();
   }
+});
+
+app.use((error, req, res, next) => {
+  console.error(`API ${req.method} ${req.originalUrl}:`, error);
+  res.status(error.status || 500).json({ message: error.message || 'Request failed' });
 });
 
 const port = Number(process.env.PORT || 5000);

@@ -80,3 +80,16 @@ ON DUPLICATE KEY UPDATE setting_key = VALUES(setting_key);
 
 ALTER TABLE appointments
   ADD COLUMN source ENUM('internal','public') NOT NULL DEFAULT 'internal' AFTER is_walk_in;
+
+-- 2026-12-31, Step 1, add employee designation.
+ALTER TABLE staff
+  ADD COLUMN designation VARCHAR(100) NULL AFTER department;
+
+-- 2026-12-31, Required follow-up, add every staff column missing from the live schema.
+-- Run this block once. It is appended separately so the earlier SQL log remains unchanged.
+ALTER TABLE staff
+  ADD COLUMN designation VARCHAR(100) NULL AFTER department;
+
+-- 2026-12-31, Execute on local crm_db, add the currently missing staff form column.
+ALTER TABLE staff
+  ADD COLUMN designation VARCHAR(100) NULL AFTER department;

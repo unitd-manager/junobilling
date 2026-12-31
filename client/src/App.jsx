@@ -101,7 +101,8 @@ const fields = {
   staff: [
     ['staff_code','Employee Code','text','readOnly'], ['name','Name','text','required'], ['email','Email','email','required'],
     ['phone','Phone','text'], ['password','Password','password'], ['role','Role','select','admin|manager|staff'],
-    ['department','Department','text'], ['joining_date','Joining Date','date'], ['status','Status','select','active|inactive']
+    ['designation','Designation','text'], ['department','Department','text'], ['joining_date','Joining Date','date'],
+    ['status','Status','select','active|inactive']
   ],
   rooms: [
     ['name','Name','text','required'], ['capacity','Capacity','number','required'], ['status','Status','select','active|inactive']
@@ -164,9 +165,9 @@ function Layout({children}) {
   </div>;
 }
 
-function Modal({title,onClose,children}) {
+function Modal({title,onClose,children,wide=false}) {
   return <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-    <div className="card max-h-[90vh] w-full max-w-2xl overflow-y-auto p-5">
+    <div className={`card max-h-[90vh] w-full overflow-y-auto p-5 ${wide?'max-w-7xl':'max-w-2xl'}`}>
       <div className="mb-5 flex items-center justify-between"><h2 className="text-lg font-bold">{title}</h2><button onClick={onClose}><X /></button></div>
       {children}
     </div>
@@ -248,6 +249,7 @@ function ModulePage({module}) {
   const [modal,setModal]=useState(null);
   const [form,setForm]=useState({});
   const [error,setError]=useState('');
+  const [scheduleEmployee,setScheduleEmployee]=useState(null);
   const navigate=useNavigate();
   const limit=10;
   const load=async()=>{
@@ -293,7 +295,7 @@ function ModulePage({module}) {
     :module==='memberships'? ['membership_no','client_id','plan_id','start_date','end_date','status']
     :module==='clients'? ['client_code','name','phone','email','status']
     :module==='contacts'? ['name','client_id','designation','phone','is_primary']
-    :module==='staff'? ['staff_code','name','email','role','department','status']
+    :module==='staff'? ['staff_code','name','email','designation','phone','role','status']
     :module==='enquiries'? ['enquiry_no','name','phone','subject','follow_up_date','status']
     :module==='rooms'? ['name','capacity','status']
     :module==='appointments'? ['appointment_no','client_name','staff_name','service_name','room_name','is_walk_in','appointment_date','start_time','status']
@@ -316,6 +318,7 @@ function ModulePage({module}) {
           {module==='enquiries' && row.status!=='converted' && <button className="btn-secondary" onClick={()=>convert(row)}>Convert</button>}
           {module==='clients' && <button className="btn-secondary" onClick={()=>navigate(`/clients/${row.id}`)}><Eye size={15}/></button>}
           {module==='appointments' && row.status!== 'cancelled' && <button className="btn-secondary" onClick={()=>openEdit(row)}>Reschedule</button>}
+          {module==='staff' && <button className="btn-secondary" title={`Schedule ${row.name}`} onClick={()=>setScheduleEmployee(row)}><Clock3 size={15}/></button>}
           <button className="btn-secondary" onClick={()=>openEdit(row)}><Pencil size={15}/></button>
           <button className="btn-secondary text-red-600" onClick={()=>remove(row)}><Trash2 size={15}/></button>
         </div></td></tr>)}
@@ -328,6 +331,9 @@ function ModulePage({module}) {
         <form onSubmit={save} className="grid gap-4 md:grid-cols-2">{(fields[module]||[]).map(f=><Field key={f[0]} field={f} value={form[f[0]]} onChange={change} options={options}/>)}
           <div className="md:col-span-2 flex justify-end gap-2"><button type="button" className="btn-secondary" onClick={()=>setModal(null)}>Cancel</button><button type="submit" className="btn-primary">Save</button></div>
         </form>}
+    </Modal>}
+    {scheduleEmployee&&<Modal title={`Schedule - ${scheduleEmployee.name}`} onClose={()=>setScheduleEmployee(null)} wide>
+      <StaffTimingPage staffFilterId={scheduleEmployee.id} embedded/>
     </Modal>}
   </div>;
 }
@@ -613,25 +619,11 @@ function ServicesPage() {
   </div>;
 }
 
-function StaffTimingPage() {
-  const [section,setSection]=useState('availability');
-  const [rows,setRows]=useState([]);
-  const [staff,setStaff]=useState([]);
+function StaffTimingView({staff,staffFilterId=null}) {
   const [weekAnchor,setWeekAnchor]=useState(()=>new Date());
   const [weeklyAvailability,setWeeklyAvailability]=useState([]);
   const [weeklyBlocks,setWeeklyBlocks]=useState([]);
-  const [search,setSearch]=useState('');
-  const [page,setPage]=useState(1);
-  const [total,setTotal]=useState(0);
-  const [modal,setModal]=useState(false);
-  const [form,setForm]=useState({});
   const [error,setError]=useState('');
-  const limit=10;
-  const load=async()=>{
-    if(section==='weekly') return;
-    const {data}=await axios.get(`/api/${section==='availability'?'staff_availability':'staff_blocks'}`,{params:{search,page,limit}});
-    setRows(data.data||[]);setTotal(data.total||0);
-  };
   const weekStart=()=>{
     const date=new Date(weekAnchor);
     date.setHours(0,0,0,0);
@@ -644,48 +636,13 @@ function StaffTimingPage() {
     date.setDate(date.getDate()+i);
     return date;
   });
-  const loadWeekly=async()=>{
+  useEffect(()=>{
     const start=weekDates[0];
     const end=weekDates[6];
-    try {
-      const {data}=await axios.get('/api/staff-timing-week',{params:{start:localDateKey(start),end:localDateKey(end)}});
-      setWeeklyAvailability(data.availability||[]);
-      setWeeklyBlocks(data.blocks||[]);
-      setError('');
-    } catch(err){setError(err.response?.data?.message||'Unable to load weekly timing');}
-  };
-  useEffect(()=>{setPage(1);setSearch('');if(section==='weekly')loadWeekly();else load();},[section]);
-  useEffect(()=>{load();},[page]);
-  useEffect(()=>{if(section==='weekly')loadWeekly();},[weekAnchor]);
-  useEffect(()=>{axios.get('/api/options').then(r=>setStaff(r.data.staff||[])).catch(()=>{});},[]);
-  const openAdd=()=>{setForm(section==='availability'?{day_of_week:'',start_time:'',end_time:''}:{from_datetime:'',to_datetime:'',reason:''});setError('');setModal(true);};
-  const openEdit=row=>{setForm({...row,
-    from_datetime:toDateTimeLocal(row.from_datetime),
-    to_datetime:toDateTimeLocal(row.to_datetime)
-  });setError('');setModal(true);};
-  const save=async(e)=>{
-    e.preventDefault();
-    try {
-      const path=`/api/${section==='availability'?'staff_availability':'staff_blocks'}`;
-      const payload={...form};
-      if(section==='blocks') {
-        payload.from_datetime=toDatabaseDateTime(payload.from_datetime);
-        payload.to_datetime=toDatabaseDateTime(payload.to_datetime);
-      }
-      if(form.id) await axios.put(`${path}/${form.id}`,payload);
-      else await axios.post(path,payload);
-      setModal(false);load();
-    } catch(err){setError(err.response?.data?.message||'Save failed');}
-  };
-  const remove=async row=>{
-    if(!window.confirm('Delete this timing record?')) return;
-    const path=`/api/${section==='availability'?'staff_availability':'staff_blocks'}`;
-    await axios.delete(`${path}/${row.id}`);load();
-  };
-  const change=(key,value)=>setForm(v=>({...v,[key]:value}));
-  const staffName=id=>staff.find(x=>String(x.id)===String(id))?.name||id;
-  const dayNames=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-  const weeklyDayNames=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+    axios.get('/api/staff-timing-week',{params:{start:localDateKey(start),end:localDateKey(end)}})
+      .then(({data})=>{setWeeklyAvailability(data.availability||[]);setWeeklyBlocks(data.blocks||[]);setError('');})
+      .catch(err=>setError(err.response?.data?.message||'Unable to load weekly timing'));
+  },[weekAnchor]);
   const moveWeek=offset=>{
     const date=new Date(weekAnchor);
     date.setDate(date.getDate()+offset*7);
@@ -709,35 +666,90 @@ function StaffTimingPage() {
       full:formatBlockDate(block.from_datetime)==='00:00'&&formatBlockDate(block.to_datetime)==='23:59'
     }));
   };
+  const weeklyDayNames=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+  const visibleStaff=staffFilterId?staff.filter(person=>String(person.id)===String(staffFilterId)):staff;
+  return <>
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <button className="btn-secondary" onClick={()=>moveWeek(-1)}><ChevronLeft size={16}/> Previous week</button>
+      <b>{formatDateDMY(weekDates[0])} – {formatDateDMY(weekDates[6])}</b>
+      <button className="btn-secondary" onClick={()=>moveWeek(1)}>Next week <ChevronRight size={16}/></button>
+    </div>
+    {error&&<div className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+    <div className="table-wrap"><table><thead><tr><th>Staff</th>{weekDates.map((date,i)=><th key={i}>{weeklyDayNames[i]}<br/>{formatDateDMY(date)}</th>)}</tr></thead><tbody>
+      {visibleStaff.map(person=>{
+        const weekly=weeklyAvailability.filter(item=>String(item.staff_id)===String(person.id));
+        return <tr key={person.id}><td>{person.name}</td>{weekDates.map((date,i)=>{
+          const entries=weekly.filter(item=>Number(item.day_of_week)===date.getDay());
+          const blocks=blocksFor(person.id,date);
+          const fullLeave=blocks.some(block=>block.full);
+          return <td key={i}>{entries.length?<>
+            {fullLeave?<b>Leave</b>:entries.map((entry,j)=><div key={j}><b>{timeText(entry.start_time)}-{timeText(entry.end_time)}</b></div>)}
+            {blocks.filter(block=>!block.full).map((block,j)=><div key={j} className="text-xs text-slate-500">Block {block.from}-{block.to}{block.reason?` · ${block.reason}`:''}</div>)}
+          </>:<span className="text-slate-500">Off</span>}</td>;
+        })}</tr>;
+      })}
+    </tbody></table></div>
+  </>;
+}
+
+function StaffTimingPage({staffFilterId=null,embedded=false}) {
+  const [section,setSection]=useState('availability');
+  const [rows,setRows]=useState([]);
+  const [staff,setStaff]=useState([]);
+  const [search,setSearch]=useState('');
+  const [page,setPage]=useState(1);
+  const [total,setTotal]=useState(0);
+  const [modal,setModal]=useState(false);
+  const [form,setForm]=useState({});
+  const [error,setError]=useState('');
+  const limit=10;
+  const load=async()=>{
+    if(section==='weekly') return;
+    const {data}=await axios.get(`/api/${section==='availability'?'staff_availability':'staff_blocks'}`,{params:{search,page,limit,staff_id:staffFilterId||undefined}});
+    setRows(data.data||[]);setTotal(data.total||0);
+  };
+  useEffect(()=>{setPage(1);setSearch('');load();},[section]);
+  useEffect(()=>{load();},[page]);
+  useEffect(()=>{axios.get('/api/options').then(r=>setStaff(r.data.staff||[])).catch(()=>{});},[]);
+  const openAdd=()=>{setForm(section==='availability'?{staff_id:staffFilterId||'',day_of_week:'',start_time:'',end_time:''}:{staff_id:staffFilterId||'',from_datetime:'',to_datetime:'',reason:''});setError('');setModal(true);};
+  const openEdit=row=>{setForm({
+    ...row,
+    ...(section==='blocks'?{
+      from_datetime:toDateTimeLocal(row.from_datetime),
+      to_datetime:toDateTimeLocal(row.to_datetime)
+    }:{})
+  });setError('');setModal(true);};
+  const save=async(e)=>{
+    e.preventDefault();
+    try {
+      const path=`/api/${section==='availability'?'staff_availability':'staff_blocks'}`;
+      const payload={...form};
+      if(section==='blocks') {
+        payload.from_datetime=toDatabaseDateTime(payload.from_datetime);
+        payload.to_datetime=toDatabaseDateTime(payload.to_datetime);
+      }
+      if(form.id) await axios.put(`${path}/${form.id}`,payload);
+      else await axios.post(path,payload);
+      setModal(false);load();
+    } catch(err){setError(err.response?.data?.message||'Save failed');}
+  };
+  const remove=async row=>{
+    if(!window.confirm('Delete this timing record?')) return;
+    const path=`/api/${section==='availability'?'staff_availability':'staff_blocks'}`;
+    await axios.delete(`${path}/${row.id}`);load();
+  };
+  const change=(key,value)=>setForm(v=>({...v,[key]:value}));
+  const staffName=id=>staff.find(x=>String(x.id)===String(id))?.name||id;
+  const dayNames=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   return <div>
-    <div className="mb-5 flex items-center justify-between"><h1 className="text-2xl font-bold">Staff Timing</h1>{section!=='weekly'&&<button className="btn-primary" onClick={openAdd}><Plus size={16} className="mr-1"/>Add {section==='availability'?'Working Hours':'Blocked Time'}</button>}</div>
+    {!embedded&&<div className="mb-5 flex items-center justify-between"><h1 className="text-2xl font-bold">Staff Timing</h1>{section!=='weekly'&&<button className="btn-primary" onClick={openAdd}><Plus size={16} className="mr-1"/>Add {section==='availability'?'Working Hours':'Blocked Time'}</button>}</div>}
+    {embedded&&section!=='weekly'&&<div className="mb-4 flex justify-end"><button className="btn-primary" onClick={openAdd}><Plus size={16} className="mr-1"/>Add {section==='availability'?'Working Hours':'Leave and Blocked Time'}</button></div>}
     <div className="mb-4 flex flex-wrap gap-2">
       <button className={section==='availability'?'btn-primary':'btn-secondary'} onClick={()=>setSection('availability')}>Working Hours</button>
-      <button className={section==='blocks'?'btn-primary':'btn-secondary'} onClick={()=>setSection('blocks')}>Blocked Time</button>
+      <button className={section==='blocks'?'btn-primary':'btn-secondary'} onClick={()=>setSection('blocks')}>Leave and Blocked Time</button>
       <button className={section==='weekly'?'btn-primary':'btn-secondary'} onClick={()=>setSection('weekly')}>Weekly View</button>
     </div>
-    {section==='weekly'?<>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <button className="btn-secondary" onClick={()=>moveWeek(-1)}><ChevronLeft size={16}/> Previous week</button>
-        <b>{formatDateDMY(weekDates[0])} – {formatDateDMY(weekDates[6])}</b>
-        <button className="btn-secondary" onClick={()=>moveWeek(1)}>Next week <ChevronRight size={16}/></button>
-      </div>
-      {error&&<div className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</div>}
-      <div className="table-wrap"><table><thead><tr><th>Staff</th>{weekDates.map((date,i)=><th key={i}>{weeklyDayNames[i]}<br/>{formatDateDMY(date)}</th>)}</tr></thead><tbody>
-        {staff.map(person=>{
-          const weekly=weeklyAvailability.filter(item=>String(item.staff_id)===String(person.id));
-          return <tr key={person.id}><td>{person.name}</td>{weekDates.map((date,i)=>{
-            const entries=weekly.filter(item=>Number(item.day_of_week)===date.getDay());
-            const blocks=blocksFor(person.id,date);
-            const fullLeave=blocks.some(block=>block.full);
-            return <td key={i}>{entries.length?<>
-              {fullLeave?<b>Leave</b>:entries.map((entry,j)=><div key={j}><b>{timeText(entry.start_time)}-{timeText(entry.end_time)}</b></div>)}
-              {blocks.filter(block=>!block.full).map((block,j)=><div key={j} className="text-xs text-slate-500">Block {block.from}-{block.to}{block.reason?` · ${block.reason}`:''}</div>)}
-            </>:<span className="text-slate-500">Off</span>}</td>;
-          })}</tr>;
-        })}
-      </tbody></table></div>
-    </>:<>
+    {section==='weekly'?<StaffTimingView staff={staff} staffFilterId={staffFilterId}/>:<>
     <div className="card mb-4 p-4"><div className="relative"><Search className="absolute left-3 top-2.5 text-slate-400" size={18}/><input className="input pl-9" placeholder="Search..." value={search} onChange={e=>setSearch(e.target.value)} onKeyDown={e=>e.key==='Enter'&&load()}/></div></div>
     <div className="table-wrap"><table><thead><tr>{section==='availability'?<><th>Staff</th><th>Day</th><th>Start</th><th>End</th></>:<><th>Staff</th><th>From</th><th>To</th><th>Reason</th></>}<th>Actions</th></tr></thead><tbody>
       {rows.map(row=><tr key={row.id}>{section==='availability'?<><td>{staffName(row.staff_id)}</td><td>{dayNames[row.day_of_week]}</td><td>{row.start_time}</td><td>{row.end_time}</td></>:<><td>{staffName(row.staff_id)}</td><td>{formatBlockDateTime(row.from_datetime)}</td><td>{formatBlockDateTime(row.to_datetime)}</td><td>{row.reason||'-'}</td></>}<td><div className="flex gap-2"><button className="btn-secondary" onClick={()=>openEdit(row)}><Pencil size={15}/></button><button className="btn-secondary text-red-600" onClick={()=>remove(row)}><Trash2 size={15}/></button></div></td></tr>)}
@@ -747,7 +759,7 @@ function StaffTimingPage() {
     {modal&&<Modal title={`${form.id?'Edit':'Add'} ${section==='availability'?'Working Hours':'Blocked Time'}`} onClose={()=>setModal(false)}>
       {error&&<div className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</div>}
       <form onSubmit={save} className="grid gap-4 md:grid-cols-2">
-        <div><label className="label">Staff</label><select className="input" value={form.staff_id||''} onChange={e=>change('staff_id',e.target.value)} required><option value="">Select</option>{staff.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+        <div><label className="label">Staff</label>{staffFilterId?<input className="input bg-slate-100" value={staffName(staffFilterId)} readOnly/>:<select className="input" value={form.staff_id||''} onChange={e=>change('staff_id',e.target.value)} required><option value="">Select</option>{staff.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select>}</div>
         {section==='availability'?<>
           <div><label className="label">Day</label><select className="input" value={form.day_of_week??''} onChange={e=>change('day_of_week',e.target.value)} required><option value="">Select</option>{dayNames.map((day,i)=><option key={day} value={i}>{day}</option>)}</select></div>
           <div><label className="label">Start Time</label><input className="input" type="time" value={form.start_time||''} onChange={e=>change('start_time',e.target.value)} required/></div>
