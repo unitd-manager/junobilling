@@ -132,7 +132,7 @@ function Receipt({invoice:i,manager,onClose,onUpdate,onError}) {
   return <div className="pos-overlay fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 p-4">
     <div className="pos-receipt mx-auto max-w-xl rounded-xl bg-white p-6">
       <div className="flex justify-between"><h2 className="text-2xl font-bold">Juno Salon</h2><button className="pos-actions btn-secondary" onClick={onClose}>Close</button></div>
-      <p>{i.invoice_no} Â· {i.status.toUpperCase()}</p><p>{i.client_name}</p><p className="text-sm text-slate-500">{String(i.created_at).slice(0,10)}</p>
+      <p>{i.invoice_no} Â· {i.status.toUpperCase()}</p><p>Order record #{i.order_id}</p><p>{i.client_name}</p><p className="text-sm text-slate-500">{String(i.created_at).slice(0,10)}</p>
       <div className="my-4 space-y-2 border-y py-3">{i.lines.map(l=><div key={l.id} className="flex justify-between"><span>{l.name} Ã— {l.quantity}</span><b>{rupee(l.total)}</b></div>)}</div>
       {[['Subtotal',i.subtotal],['Discount',i.discount],['GST',i.tax],['Total',i.total]].map(([k,v])=><div key={k} className="flex justify-between"><span>{k}</span><b>{rupee(v)}</b></div>)}
       <div className="mt-3">{i.payments.map(p=><p key={p.id}>{p.method}: {rupee(p.amount)}</p>)}</div>

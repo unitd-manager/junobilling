@@ -138,7 +138,7 @@ CREATE TABLE bookings (
 CREATE TABLE orders (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   order_no VARCHAR(20) NOT NULL UNIQUE,
-  client_id INT UNSIGNED NOT NULL,
+  client_id INT UNSIGNED NULL,
   staff_id INT UNSIGNED,
   order_date DATE NOT NULL,
   delivery_date DATE,
@@ -156,9 +156,17 @@ CREATE TABLE orders (
 CREATE TABLE order_items (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   order_id INT UNSIGNED NOT NULL,
+  catalog_id INT UNSIGNED NULL,
+  item_kind ENUM('service','product','package') NULL,
   item_name VARCHAR(150) NOT NULL,
   quantity DECIMAL(10,2) NOT NULL DEFAULT 1,
   unit_price DECIMAL(10,2) NOT NULL,
   line_total DECIMAL(12,2) NOT NULL,
+  discount_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+  gst_percent DECIMAL(5,2) NOT NULL DEFAULT 0,
+  tax_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+  total_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+  staff_id INT UNSIGNED NULL,
+  commission DECIMAL(12,2) NOT NULL DEFAULT 0,
   FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;

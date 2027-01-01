@@ -40,6 +40,8 @@ Open `http://localhost:5173`. The API runs at `http://localhost:5000`.
 
 After importing the CRM schema, select the same database configured by `DB_NAME` and import `server/pos_schema.sql` once using MySQL Workbench or phpMyAdmin. Restart the API and open **POS Billing** in the sidebar.
 
+When upgrading a database that already has the CRM and POS tables, apply `server/pos_order_integration.sql` once before restarting the API. A successful POS checkout now creates a completed CRM order with detailed order items and a linked POS invoice with invoice lines and split payments, in one transaction. Walk-in orders have no client ID.
+
 An admin or manager can create services, products and packages in Catalog. Package definitions link to a service and specify the number of sessions. Staff can select an existing client or walk-in, link a scheduled appointment, assign staff to lines, apply a discount, and record cash, UPI, card or split payments. Active membership discounts are applied automatically. Invoice history is also linked from the client detail page.
 
 GST is configured per catalog item and calculated on the discounted price. Finalization records the sale, stock changes, package sessions, commissions and payment breakdown together. Receipts support browser printing or saving as PDF and a WhatsApp message link. Managers can record a full refund and credit note; the original invoice amounts remain in history. Refund package redemptions before refunding their purchase.

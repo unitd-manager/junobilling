@@ -533,8 +533,9 @@ app.post('/api/orders', auth(), async (req, res) => {
     for (const item of items) {
       const line_total = Number(item.quantity) * Number(item.unit_price);
       await connection.execute(
-        'INSERT INTO order_items (order_id,item_name,quantity,unit_price,line_total) VALUES (?,?,?,?,?)',
-        [orderResult.insertId,item.item_name,item.quantity,item.unit_price,line_total]
+        'INSERT INTO order_items (order_id,catalog_id,item_kind,item_name,quantity,unit_price,line_total,discount_amount,gst_percent,tax_amount,total_amount,staff_id,commission) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        [orderResult.insertId,item.catalog_id || null,item.item_kind || null,item.item_name,item.quantity,item.unit_price,line_total,
+         item.discount_amount || 0,item.gst_percent || 0,item.tax_amount || 0,item.total_amount ?? line_total,item.staff_id || null,item.commission || 0]
       );
     }
     await connection.commit();
@@ -995,8 +996,9 @@ app.put('/api/orders/:id', auth(), async (req, res) => {
       for (const item of items) {
         const line_total = Number(item.quantity) * Number(item.unit_price);
         await connection.execute(
-          'INSERT INTO order_items (order_id,item_name,quantity,unit_price,line_total) VALUES (?,?,?,?,?)',
-          [req.params.id,item.item_name,item.quantity,item.unit_price,line_total]
+          'INSERT INTO order_items (order_id,catalog_id,item_kind,item_name,quantity,unit_price,line_total,discount_amount,gst_percent,tax_amount,total_amount,staff_id,commission) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          [req.params.id,item.catalog_id || null,item.item_kind || null,item.item_name,item.quantity,item.unit_price,line_total,
+           item.discount_amount || 0,item.gst_percent || 0,item.tax_amount || 0,item.total_amount ?? line_total,item.staff_id || null,item.commission || 0]
         );
       }
     }

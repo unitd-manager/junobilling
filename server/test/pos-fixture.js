@@ -10,7 +10,7 @@ export function makeFixture() {
       {id:3,name:'Shampoo',kind:'product',price:'500.00',gst_percent:'18.00',commission_percent:'0.00',stock:10,active:1},
       {id:4,name:'Haircut Pack',kind:'package',price:'1200.00',gst_percent:'0.00',commission_percent:'0.00',service_id:1,sessions:5,stock:0,active:1}
     ],
-    membershipRate: 0, invoices:[], lines:[], payments:[], entitlements:[], redemptions:[], refunds:[]
+    membershipRate: 0, orders:[], orderItems:[], invoices:[], lines:[], payments:[], entitlements:[], redemptions:[], refunds:[]
   };
   let snapshot;
   const connection = {
@@ -31,9 +31,17 @@ export function makeFixture() {
       if (s.startsWith('SELECT id FROM staff')) return select(state.staff.filter(x=>x.id===Number(p[0]) && x.status==='active'));
       if (s.startsWith('SELECT * FROM pos_entitlements WHERE id')) return select(state.entitlements.filter(x=>x.id===Number(p[0]) && x.client_id===Number(p[1]) && x.service_id===Number(p[2]) && !x.voided));
       if (s.startsWith('SELECT id FROM pos_invoices WHERE request_key')) return select(state.invoices.filter(x=>x.request_key===p[0]).map(x=>({id:x.id})));
+      if (s.startsWith('INSERT INTO orders')) {
+        const [order_no,client_id,staff_id,sub_total,discount,tax,total_amount,payment_status,status]=p;
+        return inserted(state.orders,{order_no,client_id,staff_id,sub_total,discount,tax,total_amount,payment_status,status});
+      }
+      if (s.startsWith('INSERT INTO order_items')) {
+        const [order_id,catalog_id,item_kind,item_name,quantity,unit_price,line_total,discount_amount,gst_percent,tax_amount,total_amount,staff_id,commission]=p;
+        return inserted(state.orderItems,{order_id,catalog_id,item_kind,item_name,quantity,unit_price,line_total,discount_amount,gst_percent,tax_amount,total_amount,staff_id,commission});
+      }
       if (s.startsWith('INSERT INTO pos_invoices')) {
-        const [request_key,client_id,appointment_id,cashier_id,client_name,client_phone,subtotal,discount,tax,total]=p;
-        return inserted(state.invoices,{request_key,client_id,appointment_id,cashier_id,client_name,client_phone,subtotal,discount,tax,total,status:'paid'});
+        const [request_key,order_id,client_id,appointment_id,cashier_id,client_name,client_phone,subtotal,discount,tax,total]=p;
+        return inserted(state.invoices,{request_key,order_id,client_id,appointment_id,cashier_id,client_name,client_phone,subtotal,discount,tax,total,status:'paid'});
       }
       if (s.startsWith('SELECT YEAR(CURDATE())')) return select([{y:2026,m:12}]);
       if (s.startsWith('UPDATE pos_invoices SET invoice_no')) {

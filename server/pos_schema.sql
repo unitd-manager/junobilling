@@ -17,6 +17,7 @@ CREATE TABLE pos_invoices (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   invoice_no VARCHAR(40) NULL UNIQUE,
   request_key VARCHAR(80) NOT NULL UNIQUE,
+  order_id INT UNSIGNED NULL UNIQUE,
   client_id INT UNSIGNED NULL,
   appointment_id INT UNSIGNED NULL UNIQUE,
   cashier_id INT UNSIGNED NOT NULL,
@@ -29,6 +30,7 @@ CREATE TABLE pos_invoices (
   status ENUM('paid','refunded') NOT NULL DEFAULT 'paid',
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (client_id) REFERENCES clients(id),
+  FOREIGN KEY (order_id) REFERENCES orders(id),
   FOREIGN KEY (appointment_id) REFERENCES appointments(id),
   FOREIGN KEY (cashier_id) REFERENCES staff(id),
   INDEX (client_id, created_at)

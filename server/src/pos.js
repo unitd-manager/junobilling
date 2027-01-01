@@ -176,8 +176,16 @@ export function mountPos(app, auth, pool = defaultPool) {
         const v = amount(p.amount); if (!v) fail('Payment must be positive'); paid += v;
       }
       if (paid !== b.total) fail('Payments must equal invoice total');
-      const [r] = await c.execute('INSERT INTO pos_invoices (request_key,client_id,appointment_id,cashier_id,client_name,client_phone,subtotal,discount,tax,total) VALUES (?,?,?,?,?,?,?,?,?,?)',
-        [key,b.client?.id || null,req.body.appointment_id || null,req.user.id,b.client?.name || 'Walk-in',b.client?.phone || null,money(b.subtotal),money(b.discount),money(b.tax),money(b.total)]);
+      const orderNo = 'POS-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2,6).toUpperCase();
+      const [orderResult] = await c.execute('INSERT INTO orders (order_no,client_id,staff_id,order_date,sub_total,discount,tax,total_amount,payment_status,status) VALUES (?,?,?,CURDATE(),?,?,?,?,?,?)',
+        [orderNo,b.client?.id || null,req.user.id,money(b.subtotal),money(b.discount),money(b.tax),money(b.total),'paid','completed']);
+      const orderId = orderResult.insertId;
+      for (const l of b.lines) {
+        await c.execute('INSERT INTO order_items (order_id,catalog_id,item_kind,item_name,quantity,unit_price,line_total,discount_amount,gst_percent,tax_amount,total_amount,staff_id,commission) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          [orderId,l.p.id,l.p.kind,l.p.name,l.quantity,money(l.price),money(l.gross),money(l.discount),l.p.gst_percent,money(l.tax),money(l.total),l.staffId,money(l.commission)]);
+      }
+      const [r] = await c.execute('INSERT INTO pos_invoices (request_key,order_id,client_id,appointment_id,cashier_id,client_name,client_phone,subtotal,discount,tax,total) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        [key,orderId,b.client?.id || null,req.body.appointment_id || null,req.user.id,b.client?.name || 'Walk-in',b.client?.phone || null,money(b.subtotal),money(b.discount),money(b.tax),money(b.total)]);
       const id = r.insertId;
       const [year] = await rows(c, "SELECT YEAR(CURDATE()) AS y, MONTH(CURDATE()) AS m");
       const fy = Number(year.m) >= 4 ? Number(year.y) : Number(year.y)-1;
