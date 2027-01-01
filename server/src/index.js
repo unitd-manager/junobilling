@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs';
 import dotenv from 'dotenv';
 import { pool } from './db.js';
 import { mountPos } from './pos.js';
+import { mountProcurement } from './procurement.js';
 
 dotenv.config({ path: new URL('../../.env', import.meta.url) });
 const app = express();
@@ -1018,4 +1019,5 @@ app.use((error, req, res, next) => {
 
 const port = Number(process.env.PORT || 5000);
 mountPos(app, auth);
+mountProcurement(app, auth);
 app.listen(port, () => console.log(`CRM API listening on http://localhost:${port}`));

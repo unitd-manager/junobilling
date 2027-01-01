@@ -123,7 +123,7 @@ export function mountPos(app, auth, pool = defaultPool) {
   app.get('/api/pos/catalog', auth(), route(async (req,res) => {
     res.json(await rows(pool, 'SELECT * FROM pos_catalog ORDER BY name'));
   }));
-  app.post('/api/pos/catalog', auth(['admin','manager']), route(async (req,res) => {
+  app.post('/api/pos/catalog', auth(), route(async (req,res) => {
     const b = req.body;
     const name = String(b.name || '').trim().slice(0,150);
     if (!name || !['service','product','package'].includes(b.kind)) fail('Name and kind required');
@@ -140,7 +140,7 @@ export function mountPos(app, auth, pool = defaultPool) {
       [name,b.kind,money(amount(b.price)),percent(b.gst_percent || 0),percent(b.commission_percent || 0),stock,service,sessions]);
     res.status(201).json({ id: r.insertId });
   }));
-  app.patch('/api/pos/catalog/:id', auth(['admin','manager']), route(async (req,res) => {
+  app.patch('/api/pos/catalog/:id', auth(), route(async (req,res) => {
     const b = req.body;
     const name = String(b.name || '').trim().slice(0,150);
     if (!name) fail('Name required');
@@ -150,6 +150,11 @@ export function mountPos(app, auth, pool = defaultPool) {
       [name,money(amount(b.price)),percent(b.gst_percent || 0),percent(b.commission_percent || 0),stock,b.active ? 1 : 0,req.params.id]);
     if (!r.affectedRows) fail('Catalog item not found');
     res.json({ ok: true });
+  }));
+  app.delete('/api/pos/catalog/:id', auth(), route(async (req,res) => {
+    const [result] = await pool.execute('UPDATE pos_catalog SET active=0 WHERE id=?', [integer(req.params.id, 'catalog item')]);
+    if (!result.affectedRows) fail('Catalog item not found');
+    res.json({ ok: true, active: false });
   }));
   app.get('/api/pos/entitlements', auth(), route(async (req,res) => {
     if (!req.query.client_id) return res.json([]);

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import axios from 'axios';
 import PosPage from './PosPage';
+import ProcurementPage from './ProcurementPage';
 import {
   LayoutDashboard, Users, UserRound, Search, PhoneCall, CalendarDays,
   CalendarCheck, ClipboardList, BadgeIndianRupee, IdCard, Menu, X, LogOut,
@@ -42,6 +43,8 @@ const menu = [
   ['Bookings', '/bookings', CalendarCheck],
   ['Orders', '/orders', ClipboardList],
   ['POS Billing', '/pos', BadgeIndianRupee],
+  ['Purchase Orders', '/purchase-orders', ClipboardList],
+  ['Supplier Payments', '/supplier-payments', BadgeIndianRupee],
   ['Memberships', '/memberships', BadgeIndianRupee],
   ['Employees', '/staff', IdCard]
 ];
@@ -797,6 +800,9 @@ export default function App() {
         <Route path="/services" element={<ServicesPage/>}/>
         <Route path="/rooms" element={<ModulePage module="rooms"/>}/>
         <Route path="/staff-timing" element={<StaffTimingPage/>}/>
+        <Route path="/pos" element={<PosPage/>}/>
+        <Route path="/purchase-orders" element={<ProcurementPage initialTab="Purchase Orders"/>}/>
+        <Route path="/supplier-payments" element={<ProcurementPage initialTab="Supplier Payments"/>}/>
         <Route path="/clients/:id" element={<ClientView/>}/>
       </Routes>
     </Layout>}/>

@@ -48,6 +48,10 @@ Payments and refunds are records of externally completed transactions. This proj
 
 See [POS_MANUAL_UAT.md](POS_MANUAL_UAT.md) for sample records, expected results and a manual acceptance log.
 
+### Orders and purchasing
+
+The **Orders** section is the customer order module and supports order items, client, employee, dates, status and amounts. POS invoices remain in the POS history. For suppliers, import `server/procurement_schema.sql` into the same CRM database once, then restart the API. **Purchase Orders** lets staff create supplier orders with line quantities, unit costs and GST. **Supplier Payments** records payment method, date, reference and amount, and updates the linked purchase order balance. **Suppliers** lets staff create supplier records.
+
 ### Deployment scope
 
 The supplied CRM schema uses one shared database and has no salon or tenant model. This POS implementation follows that data model and is not ready for a shared multi-tenant deployment. GST rates are configurable examples, not a tax compliance determination. Partial refunds, gateway settlement and automated invoice delivery are outside this implementation.
