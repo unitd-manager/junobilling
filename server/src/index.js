@@ -464,7 +464,7 @@ app.post('/api/appointments', auth(), async (req, res) => {
   const cols = ['appointment_no','client_id','contact_id','staff_id','service_id','room_id','is_walk_in','appointment_date','start_time','end_time','purpose','mode','status','notes'];
   const [result] = await pool.execute(
     `INSERT INTO appointments (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`,
-    cols.map(k => k === 'appointment_no' ? code : (req.body[k] === '' ? null : (req.body[k] ?? null)))
+    cols.map(k => k === 'appointment_no' ? code : k === 'is_walk_in' ? (req.body[k] === true || Number(req.body[k]) === 1 ? 1 : 0) : (req.body[k] === '' ? null : (req.body[k] ?? null)))
   );
   const [rows] = await pool.execute('SELECT * FROM appointments WHERE id = ?', [result.insertId]);
   res.status(201).json(rows[0]);
@@ -483,7 +483,7 @@ app.put('/api/appointments/:id', auth(), async (req, res) => {
     const cols = allowed.filter(k => req.body[k] !== undefined);
     await pool.execute(
       `UPDATE appointments SET ${cols.map(k => `${k} = ?`).join(',')} WHERE id = ?`,
-      [...cols.map(k => req.body[k] === '' ? null : req.body[k]), req.params.id]
+      [...cols.map(k => k === 'is_walk_in' ? (req.body[k] === true || Number(req.body[k]) === 1 ? 1 : 0) : req.body[k] === '' ? null : req.body[k]), req.params.id]
     );
     const [rows] = await pool.execute('SELECT * FROM appointments WHERE id = ?', [req.params.id]);
     return res.json(rows[0]);
@@ -499,7 +499,7 @@ app.put('/api/appointments/:id', auth(), async (req, res) => {
   const cols = allowed.filter(k => req.body[k] !== undefined);
   await pool.execute(
     `UPDATE appointments SET ${cols.map(k => `${k} = ?`).join(',')} WHERE id = ?`,
-    [...cols.map(k => req.body[k] === '' ? null : req.body[k]), req.params.id]
+    [...cols.map(k => k === 'is_walk_in' ? (req.body[k] === true || Number(req.body[k]) === 1 ? 1 : 0) : req.body[k] === '' ? null : req.body[k]), req.params.id]
   );
   const [rows] = await pool.execute('SELECT * FROM appointments WHERE id = ?', [req.params.id]);
   res.json(rows[0]);

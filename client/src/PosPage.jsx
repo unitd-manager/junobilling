@@ -145,6 +145,10 @@ function History({initialClient,onError,onSelect}) {
 
 function Catalog({catalog,onError,reload}) {
   const [form,setForm]=useState(blank()), [editing,setEditing]=useState(null);
+  const [page,setPage]=useState(1), pageSize=25;
+  const pageCount=Math.max(1,Math.ceil(catalog.length/pageSize));
+  const currentPage=Math.min(page,pageCount);
+  const visibleCatalog=catalog.slice((currentPage-1)*pageSize,currentPage*pageSize);
   const field=(k,v)=>setForm(old=>({...old,[k]:v}));
   const save=async e=>{
     e.preventDefault();
@@ -172,9 +176,10 @@ function Catalog({catalog,onError,reload}) {
       <div className="flex gap-2"><button className="btn-primary">{editing?'Save changes':'Add item'}</button>{editing&&<button type="button" className="btn-secondary" onClick={()=>{setEditing(null);setForm(blank());}}>Cancel</button>}</div>
     </form>
     <div className="table-wrap"><table><thead><tr><th>Name</th><th>Type</th><th>Price</th><th>GST %</th><th>Stock</th><th>Active</th><th>Actions</th></tr></thead><tbody>
-      {catalog.map(p=><tr key={p.id}><td>{p.name}</td><td>{p.kind}</td><td>{rupee(p.price)}</td><td>{p.gst_percent}</td><td>{p.kind==='product'?p.stock:'—'}</td><td>{p.active?'Yes':'No'}</td><td><div className="flex gap-2"><button className="btn-secondary" onClick={()=>{setEditing(p.id);setForm({...p,item_code:p.item_code||'',category:p.category||'',description:p.description||'',unit:p.unit||'pcs',minimum_stock:p.minimum_stock||0,active:!!p.active});}}>Edit</button>{p.active&&<button className="btn-danger" onClick={()=>remove(p)}>Delete</button>}</div></td></tr>)}
+      {visibleCatalog.map(p=><tr key={p.id}><td>{p.name}</td><td>{p.kind}</td><td>{rupee(p.price)}</td><td>{p.gst_percent}</td><td>{p.kind==='product'?p.stock:'—'}</td><td>{p.active?'Yes':'No'}</td><td><div className="flex gap-2"><button className="btn-secondary" onClick={()=>{setEditing(p.id);setForm({...p,item_code:p.item_code||'',category:p.category||'',description:p.description||'',unit:p.unit||'pcs',minimum_stock:p.minimum_stock||0,active:!!p.active});}}>Edit</button>{p.active&&<button className="btn-danger" onClick={()=>remove(p)}>Delete</button>}</div></td></tr>)}
       {!catalog.length&&<tr><td colSpan="7" className="py-8 text-center text-slate-500">No catalog items found.</td></tr>}
     </tbody></table></div>
+    {catalog.length>0&&<div className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600"><span>Showing {(currentPage-1)*pageSize+1}–{Math.min(currentPage*pageSize,catalog.length)} of {catalog.length} items</span><div className="flex items-center gap-2"><button className="btn-secondary" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}>Previous</button><span>Page {currentPage} of {pageCount}</span><button className="btn-secondary" disabled={currentPage===pageCount} onClick={()=>setPage(currentPage+1)}>Next</button></div></div>}
   </div>;
 }
 function Receipt({invoice:i,manager,onClose,onUpdate,onError}) {
