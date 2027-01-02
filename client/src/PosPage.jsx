@@ -5,7 +5,7 @@ const rupee = n => Number(n || 0).toFixed(2);
 const api = async (url, body) => (await (body === undefined ? axios.get('/api/pos/' + url) : axios.post('/api/pos/' + url, body))).data;
 const message = e => e.response?.data?.message || 'Request failed. Please try again.';
 const key = () => crypto.randomUUID();
-const blank = () => ({ name:'', kind:'service', price:'', gst_percent:0, commission_percent:0, stock:0, service_id:'', sessions:5, active:true });
+const blank = () => ({ name:'', kind:'service', price:'', gst_percent:0, commission_percent:0, stock:0, minimum_stock:0, item_code:'', category:'', description:'', unit:'pcs', service_id:'', sessions:5, active:true });
 
 export default function PosPage() {
   const initialClient = new URLSearchParams(window.location.search).get('client_id') || '';
@@ -111,13 +111,14 @@ function Catalog({catalog,onError,reload}) {
       <h2 className="font-semibold md:col-span-3">{editing?'Edit catalog item':'Add catalog item'}</h2>
       <input className="input" placeholder="Item name" required value={form.name} onChange={e=>field('name',e.target.value)}/>
       <select className="input" disabled={!!editing} value={form.kind} onChange={e=>field('kind',e.target.value)}>{['service','product','package'].map(k=><option key={k}>{k}</option>)}</select>
-      {['price','gst_percent','commission_percent',...(form.kind==='product'?['stock']:[])].map(k=><div key={k}><label className="label">{k.replaceAll('_',' ')}</label><input className="input" type="number" required min="0" step={k==='stock'?'1':'0.01'} value={form[k]} onChange={e=>field(k,e.target.value)}/></div>)}
+      {['price','gst_percent','commission_percent',...(form.kind==='product'?['stock','minimum_stock']:[])].map(k=><div key={k}><label className="label">{k.replaceAll('_',' ')}</label><input className="input" type="number" required min="0" step={['stock','minimum_stock'].includes(k)?'1':'0.01'} value={form[k]} onChange={e=>field(k,e.target.value)}/></div>)}
+      {form.kind==='product'&&<><div><label className="label">Item code</label><input className="input" value={form.item_code||''} onChange={e=>field('item_code',e.target.value)}/></div><div><label className="label">Category</label><input className="input" value={form.category||''} onChange={e=>field('category',e.target.value)}/></div><div><label className="label">Unit of measure</label><input className="input" placeholder="pcs, bottle, box" value={form.unit||'pcs'} onChange={e=>field('unit',e.target.value)}/></div><div><label className="label">Description</label><input className="input" value={form.description||''} onChange={e=>field('description',e.target.value)}/></div></>}
       {form.kind==='package'&&!editing&&<><select className="input" required value={form.service_id} onChange={e=>field('service_id',e.target.value)}><option value="">Package service</option>{catalog.filter(p=>p.kind==='service'&&p.active).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><input className="input" type="number" min="1" required value={form.sessions} onChange={e=>field('sessions',e.target.value)}/></>}
       {editing&&<label className="flex items-center gap-2"><input type="checkbox" checked={!!form.active} onChange={e=>field('active',e.target.checked)}/> Active</label>}
       <div className="flex gap-2"><button className="btn-primary">{editing?'Save changes':'Add item'}</button>{editing&&<button type="button" className="btn-secondary" onClick={()=>{setEditing(null);setForm(blank());}}>Cancel</button>}</div>
     </form>
     <div className="table-wrap"><table><thead><tr><th>Name</th><th>Type</th><th>Price</th><th>GST %</th><th>Stock</th><th>Active</th><th>Actions</th></tr></thead><tbody>
-      {catalog.map(p=><tr key={p.id}><td>{p.name}</td><td>{p.kind}</td><td>{rupee(p.price)}</td><td>{p.gst_percent}</td><td>{p.kind==='product'?p.stock:'—'}</td><td>{p.active?'Yes':'No'}</td><td><div className="flex gap-2"><button className="btn-secondary" onClick={()=>{setEditing(p.id);setForm({...p,active:!!p.active});}}>Edit</button>{p.active&&<button className="btn-danger" onClick={()=>remove(p)}>Delete</button>}</div></td></tr>)}
+      {catalog.map(p=><tr key={p.id}><td>{p.name}</td><td>{p.kind}</td><td>{rupee(p.price)}</td><td>{p.gst_percent}</td><td>{p.kind==='product'?p.stock:'—'}</td><td>{p.active?'Yes':'No'}</td><td><div className="flex gap-2"><button className="btn-secondary" onClick={()=>{setEditing(p.id);setForm({...p,item_code:p.item_code||'',category:p.category||'',description:p.description||'',unit:p.unit||'pcs',minimum_stock:p.minimum_stock||0,active:!!p.active});}}>Edit</button>{p.active&&<button className="btn-danger" onClick={()=>remove(p)}>Delete</button>}</div></td></tr>)}
       {!catalog.length&&<tr><td colSpan="7" className="py-8 text-center text-slate-500">No catalog items found.</td></tr>}
     </tbody></table></div>
   </div>;

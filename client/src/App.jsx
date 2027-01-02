@@ -3,11 +3,12 @@ import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-rou
 import axios from 'axios';
 import PosPage from './PosPage';
 import ProcurementPage from './ProcurementPage';
+import InventoryPage from './InventoryPage';
 import {
   LayoutDashboard, Users, UserRound, Search, PhoneCall, CalendarDays,
   CalendarCheck, ClipboardList, BadgeIndianRupee, IdCard, Menu, X, LogOut,
   Plus, Pencil, Eye, Trash2, ChevronLeft, ChevronRight, BriefcaseBusiness,
-  DoorOpen, Clock3
+  DoorOpen, Clock3, Boxes
 } from 'lucide-react';
 
 const AUTH_CHANGE_EVENT = 'crm:auth-change';
@@ -45,6 +46,7 @@ const menu = [
   ['POS Billing', '/pos', BadgeIndianRupee],
   ['Purchase Orders', '/purchase-orders', ClipboardList],
   ['Supplier Payments', '/supplier-payments', BadgeIndianRupee],
+  ['Inventory', '/inventory', Boxes],
   ['Memberships', '/memberships', BadgeIndianRupee],
   ['Employees', '/staff', IdCard]
 ];
@@ -803,6 +805,7 @@ export default function App() {
         <Route path="/pos" element={<PosPage/>}/>
         <Route path="/purchase-orders" element={<ProcurementPage initialTab="Purchase Orders"/>}/>
         <Route path="/supplier-payments" element={<ProcurementPage initialTab="Supplier Payments"/>}/>
+        <Route path="/inventory" element={<InventoryPage/>}/>
         <Route path="/clients/:id" element={<ClientView/>}/>
       </Routes>
     </Layout>}/>

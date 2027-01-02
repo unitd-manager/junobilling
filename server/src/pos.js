@@ -123,6 +123,55 @@ export function mountPos(app, auth, pool = defaultPool) {
   app.get('/api/pos/catalog', auth(), route(async (req,res) => {
     res.json(await rows(pool, 'SELECT * FROM pos_catalog ORDER BY name'));
   }));
+  app.get('/api/inventory', auth(), route(async (req,res) => {
+    res.json(await rows(pool, "SELECT id AS inventory_id, CONCAT('INV-',LPAD(id,5,'0')) AS inventory_code, name AS product_name, COALESCE(NULLIF(category,''),'Product') AS product_type, item_code, unit, stock, minimum_stock AS minimum_order_level FROM pos_catalog WHERE kind='product' ORDER BY name"));
+  }));
+  app.put('/api/inventory/:id/stock', auth(), route(async (req,res) => {
+    const nextStock = Number(req.body.stock);
+    if (!Number.isInteger(nextStock) || nextStock < 0 || nextStock > 1000000) fail('Stock must be a whole number between 0 and 1,000,000');
+    const reason = String(req.body.reason || '').trim().slice(0,250);
+    await transaction(pool, async c => {
+      const [item] = await rows(c, "SELECT id,stock FROM pos_catalog WHERE id=? AND kind='product' FOR UPDATE", [integer(req.params.id, 'inventory item')]);
+      if (!item) fail('Inventory item not found');
+      const adjustment = nextStock - Number(item.stock);
+      await c.execute('UPDATE pos_catalog SET stock=? WHERE id=?', [nextStock,item.id]);
+      await c.execute('INSERT INTO pos_stock_adjustments (catalog_id,previous_stock,adjustment,new_stock,reason,staff_id) VALUES (?,?,?,?,?,?)', [item.id,item.stock,adjustment,nextStock,reason || null,req.user.id]);
+    });
+    res.json({ ok:true, stock:nextStock });
+  }));
+  app.get('/api/inventory/:id/history', auth(), route(async (req,res) => {
+    const id = integer(req.params.id, 'inventory item');
+    res.json(await rows(pool, 'SELECT a.*,s.name AS staff_name FROM pos_stock_adjustments a LEFT JOIN staff s ON s.id=a.staff_id WHERE a.catalog_id=? ORDER BY a.id DESC LIMIT 200', [id]));
+  }));
+  app.post('/api/inventory/import', auth(), route(async (req,res) => {
+    if (!Array.isArray(req.body.items) || !req.body.items.length || req.body.items.length > 5000) fail('Upload between 1 and 5,000 inventory rows');
+    const imported = await transaction(pool, async c => {
+      let added = 0, updated = 0;
+      for (const source of req.body.items) {
+        const itemCode = String(source.ProductCode ?? source.item_code ?? '').trim().slice(0,60);
+        const name = String(source.ProductName ?? source.product_name ?? source.name ?? '').trim().slice(0,150);
+        const price = money(Number(source.Price ?? source.price));
+        const stock = Number(source.Stock ?? source.stock);
+        if (!itemCode || !name || !Number.isInteger(stock) || stock < 0 || stock > 1000000) fail('Each row needs a product code, product name, valid price and whole-number stock');
+        const unit = String(source.Unit ?? source.unit ?? 'pcs').trim().slice(0,30) || 'pcs';
+        const category = String(source.Category ?? source.category ?? '').trim().slice(0,100) || null;
+        const description = String(source.Description ?? source.description ?? '').trim() || null;
+        const [found] = await rows(c, "SELECT id,stock FROM pos_catalog WHERE item_code=? AND kind='product' FOR UPDATE", [itemCode]);
+        if (found) {
+          await c.execute('UPDATE pos_catalog SET name=?,description=?,category=?,price=?,unit=?,stock=? WHERE id=?', [name,description,category,(price/100).toFixed(2),unit,stock,found.id]);
+          const adjustment = stock - Number(found.stock);
+          if (adjustment) await c.execute('INSERT INTO pos_stock_adjustments (catalog_id,previous_stock,adjustment,new_stock,reason,staff_id) VALUES (?,?,?,?,?,?)', [found.id,found.stock,adjustment,stock,'Inventory import',req.user.id]);
+          updated += 1;
+        } else {
+          const [result] = await c.execute("INSERT INTO pos_catalog (name,kind,price,item_code,category,description,unit,stock) VALUES (?,'product',?,?,?,?,?,?)", [name,(price/100).toFixed(2),itemCode,category,description,unit,stock]);
+          await c.execute('INSERT INTO pos_stock_adjustments (catalog_id,previous_stock,adjustment,new_stock,reason,staff_id) VALUES (?,?,?,?,?,?)', [result.insertId,0,stock,stock,'Inventory import',req.user.id]);
+          added += 1;
+        }
+      }
+      return { added, updated };
+    });
+    res.json(imported);
+  }));
   app.post('/api/pos/catalog', auth(), route(async (req,res) => {
     const b = req.body;
     const name = String(b.name || '').trim().slice(0,150);
@@ -136,8 +185,10 @@ export function mountPos(app, auth, pool = defaultPool) {
     }
     const stock = Number(b.stock || 0);
     if (!Number.isInteger(stock) || stock < 0 || stock > 1000000) fail('Invalid stock');
-    const [r] = await pool.execute('INSERT INTO pos_catalog (name,kind,price,gst_percent,commission_percent,stock,service_id,sessions) VALUES (?,?,?,?,?,?,?,?)',
-      [name,b.kind,money(amount(b.price)),percent(b.gst_percent || 0),percent(b.commission_percent || 0),stock,service,sessions]);
+    const minimumStock = Number(b.minimum_stock || 0);
+    if (!Number.isInteger(minimumStock) || minimumStock < 0 || minimumStock > 1000000) fail('Invalid minimum stock');
+    const [r] = await pool.execute('INSERT INTO pos_catalog (name,kind,price,gst_percent,commission_percent,item_code,category,description,unit,minimum_stock,stock,service_id,sessions) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      [name,b.kind,money(amount(b.price)),percent(b.gst_percent || 0),percent(b.commission_percent || 0),String(b.item_code || '').trim().slice(0,60) || null,String(b.category || '').trim().slice(0,100) || null,String(b.description || '').trim() || null,String(b.unit || 'pcs').trim().slice(0,30) || 'pcs',minimumStock,stock,service,sessions]);
     res.status(201).json({ id: r.insertId });
   }));
   app.patch('/api/pos/catalog/:id', auth(), route(async (req,res) => {
@@ -146,8 +197,10 @@ export function mountPos(app, auth, pool = defaultPool) {
     if (!name) fail('Name required');
     const stock = Number(b.stock || 0);
     if (!Number.isInteger(stock) || stock < 0 || stock > 1000000) fail('Invalid stock');
-    const [r] = await pool.execute('UPDATE pos_catalog SET name=?,price=?,gst_percent=?,commission_percent=?,stock=?,active=? WHERE id=?',
-      [name,money(amount(b.price)),percent(b.gst_percent || 0),percent(b.commission_percent || 0),stock,b.active ? 1 : 0,req.params.id]);
+    const minimumStock = Number(b.minimum_stock || 0);
+    if (!Number.isInteger(minimumStock) || minimumStock < 0 || minimumStock > 1000000) fail('Invalid minimum stock');
+    const [r] = await pool.execute('UPDATE pos_catalog SET name=?,price=?,gst_percent=?,commission_percent=?,item_code=?,category=?,description=?,unit=?,minimum_stock=?,stock=?,active=? WHERE id=?',
+      [name,money(amount(b.price)),percent(b.gst_percent || 0),percent(b.commission_percent || 0),String(b.item_code || '').trim().slice(0,60) || null,String(b.category || '').trim().slice(0,100) || null,String(b.description || '').trim() || null,String(b.unit || 'pcs').trim().slice(0,30) || 'pcs',minimumStock,stock,b.active ? 1 : 0,req.params.id]);
     if (!r.affectedRows) fail('Catalog item not found');
     res.json({ ok: true });
   }));

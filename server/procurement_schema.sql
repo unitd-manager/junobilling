@@ -22,6 +22,7 @@ CREATE TABLE purchase_orders (
   tax DECIMAL(14,2) NOT NULL DEFAULT 0,
   total DECIMAL(14,2) NOT NULL,
   paid_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+  payment_status ENUM('unpaid','partial','paid') NOT NULL DEFAULT 'unpaid',
   notes VARCHAR(500) NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (supplier_id) REFERENCES suppliers(id),

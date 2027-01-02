@@ -71,9 +71,14 @@ export function mountProcurement(app, auth, pool = defaultPool) {
       if (b.purchase_order_id) {
         const [orders] = await connection.execute('SELECT * FROM purchase_orders WHERE id=? AND supplier_id=? FOR UPDATE', [b.purchase_order_id,b.supplier_id]);
         if (!orders.length) fail('Purchase order does not belong to this supplier');
-        const remaining = money(Number(orders[0].total)) - money(Number(orders[0].paid_amount));
+        if (orders[0].status === 'cancelled') fail('Cannot pay a cancelled purchase order');
+        const orderTotal = money(Number(orders[0].total));
+        const alreadyPaid = money(Number(orders[0].paid_amount));
+        const remaining = orderTotal - alreadyPaid;
         if (amount > remaining) fail('Payment exceeds the purchase order balance');
-        await connection.execute('UPDATE purchase_orders SET paid_amount=paid_amount+? WHERE id=?', [(amount/100).toFixed(2),b.purchase_order_id]);
+        const nextPaid = alreadyPaid + amount;
+        const paymentStatus = nextPaid >= orderTotal ? 'paid' : 'partial';
+        await connection.execute('UPDATE purchase_orders SET paid_amount=?,payment_status=? WHERE id=?', [(nextPaid/100).toFixed(2),paymentStatus,b.purchase_order_id]);
       }
       const paymentNo = code('PAY');
       const [result] = await connection.execute('INSERT INTO supplier_payments (payment_no,supplier_id,purchase_order_id,payment_date,method,amount,reference,notes) VALUES (?,?,?,?,?,?,?,?)', [paymentNo,b.supplier_id,b.purchase_order_id || null,b.payment_date,b.method,(amount/100).toFixed(2),b.reference || null,b.notes || null]);
