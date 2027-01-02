@@ -160,7 +160,7 @@ function Layout({children}) {
   const location=useLocation();
   const staff=JSON.parse(localStorage.getItem('crm_staff')||'{}');
   const [expanded,setExpanded]=useState(()=>{try{return JSON.parse(localStorage.getItem('crm_menu_expanded')||'{}');}catch{return{};}});
-  const allowedMenu=menu.filter(([name])=>(name!=='Employees'||staff.role==='admin')&&(name!=='POS Counter Control'||['admin','manager','supervisor'].includes(staff.role)));
+  const allowedMenu=menu.filter(([name])=>name!=='Employees'||staff.role==='admin');
   const linksByName=new Map(allowedMenu.map(item=>[item[0],item]));
   useEffect(()=>{localStorage.setItem('crm_menu_expanded',JSON.stringify(expanded));},[expanded]);
   useEffect(()=>{const group=menuGroups.find(section=>section.items.some(name=>{const path=linksByName.get(name)?.[1];return path&&(location.pathname===path||location.pathname.startsWith(path+'/'));}));if(group&&expanded[group.title]===false)setExpanded(old=>({...old,[group.title]:true}));},[location.pathname]);
