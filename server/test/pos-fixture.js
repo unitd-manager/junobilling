@@ -10,7 +10,7 @@ export function makeFixture() {
       {id:3,name:'Shampoo',kind:'product',price:'500.00',gst_percent:'18.00',commission_percent:'0.00',stock:10,active:1},
       {id:4,name:'Haircut Pack',kind:'package',price:'1200.00',gst_percent:'0.00',commission_percent:'0.00',service_id:1,sessions:5,stock:0,active:1}
     ],
-    membershipRate: 0, orders:[], orderItems:[], invoices:[], lines:[], payments:[], entitlements:[], redemptions:[], refunds:[]
+    membershipRate: 0, creditPayments:false, orders:[], orderItems:[], invoices:[], lines:[], payments:[], stockMovements:[], entitlements:[], redemptions:[], refunds:[],shifts:[{id:8,counter_id:1}]
   };
   let snapshot;
   const connection = {
@@ -26,6 +26,7 @@ export function makeFixture() {
       };
       if (s.startsWith('SELECT * FROM clients')) return select(state.clients.filter(x=>x.id===Number(p[0]) && x.status==='active'));
       if (s.startsWith('SELECT MAX(p.discount_percent)')) return select([{rate:state.membershipRate}]);
+      if (s.startsWith('SELECT setting_value FROM pos_settings')) return select([{setting_value:s.includes('invoice_prefix')?'JUNO':s.includes('credit_payments_enabled')&&state.creditPayments?'1':'0'}]);
       if (s.startsWith('SELECT * FROM appointments')) return select(state.appointments.filter(x=>x.id===Number(p[0]) && x.client_id===Number(p[1])));
       if (s.startsWith('SELECT * FROM pos_catalog WHERE id IN')) return select(state.catalog.filter(x=>p.includes(x.id)));
       if (s.startsWith('SELECT id FROM staff')) return select(state.staff.filter(x=>x.id===Number(p[0]) && x.status==='active'));
@@ -40,13 +41,22 @@ export function makeFixture() {
         return inserted(state.orderItems,{order_id,catalog_id,item_kind,item_name,quantity,unit_price,line_total,discount_amount,gst_percent,tax_amount,total_amount,staff_id,commission});
       }
       if (s.startsWith('INSERT INTO pos_invoices')) {
-        const [request_key,order_id,client_id,appointment_id,cashier_id,client_name,client_phone,subtotal,discount,tax,total]=p;
-        return inserted(state.invoices,{request_key,order_id,client_id,appointment_id,cashier_id,client_name,client_phone,subtotal,discount,tax,total,status:'paid'});
+        const [request_key,order_id,counter_id,shift_id,session_id,cart_id,client_id,appointment_id,cashier_id,client_name,client_phone,subtotal,discount,tax,total]=p;
+        return inserted(state.invoices,{request_key,order_id,counter_id,shift_id,session_id,cart_id,client_id,appointment_id,cashier_id,client_name,client_phone,subtotal,discount,tax,total,status:'paid'});
       }
       if (s.startsWith('SELECT YEAR(CURDATE())')) return select([{y:2026,m:12}]);
       if (s.startsWith('UPDATE pos_invoices SET invoice_no')) {
         state.invoices.find(x=>x.id===p[1]).invoice_no=p[0]; return [{affectedRows:1},[]];
       }
+      if (s.startsWith('UPDATE pos_invoices SET status=?,paid_amount=?')) {
+        const row=state.invoices.find(x=>x.id===p[3]);Object.assign(row,{status:p[0],paid_amount:p[1],balance_due:p[2]});return [{affectedRows:1},[]];
+      }
+      if (s.startsWith('UPDATE pos_invoices SET paid_amount=?,balance_due=?,status=?')) {
+        const row=state.invoices.find(x=>x.id===p[3]);Object.assign(row,{paid_amount:p[0],balance_due:p[1],status:p[2]});return [{affectedRows:1},[]];
+      }
+      if (s.startsWith('SELECT id,invoice_id,amount FROM pos_payments WHERE transaction_ref')) return select(state.payments.filter(x=>x.transaction_ref===p[0]));
+      if (s.startsWith('SELECT id,counter_id FROM pos_shifts WHERE staff_id=')) return select(state.shifts);
+      if (s.startsWith('UPDATE orders SET payment_status=')) {const order=state.orders.find(x=>x.id===p[1]);if(order)order.payment_status=p[0];return [{affectedRows:1},[]];}
       if (s.startsWith('INSERT INTO pos_lines')) {
         const [invoice_id,catalog_id,name,kind,quantity,unit_price,discount,gst_percent,tax,total,staff_id,commission]=p;
         return inserted(state.lines,{invoice_id,catalog_id,name,kind,quantity,unit_price,discount,gst_percent,tax,total,staff_id,commission});
@@ -54,6 +64,16 @@ export function makeFixture() {
       if (s.startsWith('UPDATE pos_catalog SET stock=stock-')) {
         state.catalog.find(x=>x.id===p[1]).stock-=p[0]; return [{affectedRows:1},[]];
       }
+      if (s.startsWith('INSERT INTO pos_stock_movements')) {
+        if (s.includes("'refund'")) {
+          const [catalog_id,staff_id,quantity_change,note,invoice_id]=p;const product=state.catalog.find(x=>x.id===catalog_id);
+          return inserted(state.stockMovements,{catalog_id,invoice_id,staff_id,movement_type:'refund',quantity_change,stock_after:product.stock,reference:'',note});
+        }
+        const [invoice_id,counter_id,shift_id,staff_id,quantity_change,reference,note,catalog_id]=p;
+        const product=state.catalog.find(x=>x.id===catalog_id);
+        return inserted(state.stockMovements,{invoice_id,counter_id,shift_id,staff_id,catalog_id,movement_type:'sale',quantity_change,stock_after:product.stock,reference,note});
+      }
+      if (s.startsWith('INSERT INTO pos_audit_log')) return [{insertId:1,affectedRows:1},[]];
       if (s.startsWith('UPDATE pos_catalog SET stock=stock+')) {
         state.catalog.find(x=>x.id===p[1]).stock+=p[0]; return [{affectedRows:1},[]];
       }
@@ -71,7 +91,7 @@ export function makeFixture() {
         const [invoice_id,entitlement_id,quantity]=p; return inserted(state.redemptions,{invoice_id,entitlement_id,quantity});
       }
       if (s.startsWith('INSERT INTO pos_payments')) {
-        const [invoice_id,method,amount,reference]=p; return inserted(state.payments,{invoice_id,method,amount,reference});
+        const [invoice_id,transaction_ref,method,amount,reference,staff_id,counter_id,shift_id,status]=p; return inserted(state.payments,{invoice_id,transaction_ref,method,amount,reference,staff_id,counter_id,shift_id,status});
       }
       if (s.startsWith("UPDATE appointments SET status='completed'")) {
         state.appointments.find(x=>x.id===Number(p[0])).status='completed'; return [{affectedRows:1},[]];

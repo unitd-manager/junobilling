@@ -9,7 +9,7 @@ async function scenario(t) {
   const app = express();
   app.use(express.json());
   // Supply a cashier identity for these billing-only tests.
-  mountPos(app, () => (req,res,next) => { req.user={id:1,role:'admin'}; next(); }, fixture.database);
+  mountPos(app, () => (req,res,next) => { req.user={id:1,role:'admin',sessionId:'session-1'}; next(); }, fixture.database);
   const server = await new Promise(resolve => {
     const s=app.listen(0,'127.0.0.1',()=>resolve(s));
   });
@@ -42,7 +42,7 @@ test('POS-02 split checkout records invoice, stock, appointment and commission',
   const {call,state}=await scenario(t);
   const r=await call('checkout',checkout(cart(),'split',[{method:'upi',amount:1000},{method:'cash',amount:652}]));
   assert.equal(r.status,201,JSON.stringify(r.data));
-  assert.match(r.data.invoice_no,/^JUNO\/2026-27\/0001$/);
+  assert.match(r.data.invoice_no,/^JUNO\/2026-27\/000001$/);
   assert.equal(r.data.payments.length,2);
   assert.equal(r.data.total,'1652.00');
   assert.equal(state().catalog[2].stock,9);
@@ -81,7 +81,7 @@ test('POS-05 to POS-08 package purchase, redemption and credit notes', async t=>
   const entitlement=state().entitlements[0];
   assert.equal(entitlement.remaining,5);
   const use=await call('checkout',checkout({client_id:1,items:[{catalog_id:1,quantity:1,entitlement_id:entitlement.id}]},'redeem',[]));
-  assert.equal(use.status,201);
+  assert.equal(use.status,201,JSON.stringify(use.data));
   assert.equal(use.data.total,'0.00');
   assert.equal(entitlement.remaining,4);
   const blocked=await call('invoices/'+purchase.data.id+'/refund',{reason:'Return'});
@@ -157,4 +157,20 @@ test('POS-14 repeating a checkout reference returns the same invoice', async t=>
   assert.equal(second.data.id,first.data.id);
   assert.equal(state().invoices.length,1);
   assert.equal(state().catalog[2].stock,9);
+});
+
+test('POS-15 credit-enabled partial invoice accepts idempotent balance payments', async t=>{
+  const {call,state}=await scenario(t);state().creditPayments=true;
+  const partial=await call('checkout',checkout(cart(),'partial',[{method:'cash',amount:500}]));
+  assert.equal(partial.status,201,JSON.stringify(partial.data));
+  assert.equal(partial.data.status,'partial');
+  assert.equal(partial.data.balance_due,'1152.00');
+  const payment={request_key:'balance-payment-00000001',amount:1152,method:'upi'};
+  const received=await call(`invoices/${partial.data.id}/payments`,payment);
+  assert.equal(received.status,201,JSON.stringify(received.data));
+  assert.equal(received.data.status,'paid');
+  assert.equal(received.data.balance_due,'0.00');
+  const retry=await call(`invoices/${partial.data.id}/payments`,payment);
+  assert.equal(retry.status,200);
+  assert.equal(state().payments.length,2);
 });

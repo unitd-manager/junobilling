@@ -2,35 +2,47 @@ import express from 'express';
 import cors from 'cors';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
+import { randomUUID } from 'node:crypto';
 import dotenv from 'dotenv';
 import { pool } from './db.js';
 import { mountPos } from './pos.js';
 import { mountProcurement } from './procurement.js';
+import { mountPosManagement } from './pos-management.js';
 
 dotenv.config({ path: new URL('../../.env', import.meta.url) });
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('JWT_SECRET must be configured with at least 32 characters');
 const app = express();
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json());
 
-const sign = (staff) => jwt.sign(
-  { id: staff.id, role: staff.role, name: staff.name },
-  process.env.JWT_SECRET || 'development-secret',
-  { expiresIn: '8h' }
+const sign = (staff, sessionId, timeoutMinutes) => jwt.sign(
+  { id: staff.id, role: staff.role, name: staff.name, jti:sessionId },
+  process.env.JWT_SECRET,
+  { expiresIn: `${timeoutMinutes}m` }
 );
 
 function auth(requiredRoles = []) {
-  return (req, res, next) => {
+  return async (req, res, next) => {
     const header = req.headers.authorization || '';
     const token = header.startsWith('Bearer ') ? header.slice(7) : null;
     if (!token) return res.status(401).json({ message: 'Unauthorized' });
+    let decoded;
     try {
-      req.user = jwt.verify(token, process.env.JWT_SECRET || 'development-secret');
-      if (requiredRoles.length && !requiredRoles.includes(req.user.role)) {
-        return res.status(403).json({ message: 'Forbidden' });
-      }
-      next();
+      decoded = jwt.verify(token, process.env.JWT_SECRET);
     } catch {
-      res.status(401).json({ message: 'Invalid or expired token' });
+      return res.status(401).json({ message: 'Invalid or expired token' });
+    }
+    if (!decoded.jti) return res.status(401).json({ message: 'Session expired. Sign in again.' });
+    try {
+      const [sessions] = await pool.execute("SELECT s.id,s.name,s.role FROM staff_sessions ss JOIN staff s ON s.id=ss.staff_id WHERE ss.session_id=? AND ss.staff_id=? AND ss.logged_out_at IS NULL AND ss.expires_at>NOW() AND s.status='active'", [decoded.jti,decoded.id]);
+      if (!sessions.length) return res.status(401).json({ message: 'Session expired or staff account inactive. Sign in again.' });
+      req.user = { ...decoded, id:sessions[0].id, name:sessions[0].name, role:sessions[0].role, sessionId:decoded.jti };
+      if (requiredRoles.length && !requiredRoles.includes(req.user.role)) return res.status(403).json({ message: 'Forbidden' });
+      await pool.execute('UPDATE staff_sessions SET last_seen_at=NOW() WHERE session_id=?', [decoded.jti]);
+      next();
+    } catch (error) {
+      console.error('Session validation failed:', error.message);
+      res.status(503).json({ message: 'Unable to verify staff session' });
     }
   };
 }
@@ -47,10 +59,21 @@ app.post('/api/auth/login', async (req, res) => {
     return res.status(401).json({ message: 'Invalid credentials' });
   }
   const { password_hash, ...safeStaff } = staff;
-  res.json({ token: sign(staff), staff: safeStaff });
+  const [settings] = await pool.execute("SELECT setting_value FROM pos_settings WHERE setting_key='session_timeout_minutes'");
+  const timeoutMinutes=Math.min(1440,Math.max(15,Number(settings[0]?.setting_value)||480));
+  const sessionId=randomUUID();
+  const expiresAt=new Date(Date.now()+timeoutMinutes*60*1000).toISOString().slice(0,19).replace('T',' ');
+  const [multipleSessions] = await pool.execute("SELECT setting_value FROM pos_settings WHERE setting_key='multiple_staff_sessions'");
+  if (multipleSessions[0]?.setting_value === '0') await pool.execute('UPDATE staff_sessions SET logged_out_at=NOW() WHERE staff_id=? AND logged_out_at IS NULL', [staff.id]);
+  await pool.execute('INSERT INTO staff_sessions (session_id,staff_id,ip_address,device_info,expires_at) VALUES (?,?,?,?,?)', [sessionId,staff.id,req.ip||req.socket.remoteAddress||null,String(req.headers['user-agent']||'').slice(0,500)||null,expiresAt]);
+  res.json({ token: sign(staff,sessionId,timeoutMinutes), staff: safeStaff, session_id:sessionId });
 });
 
 app.get('/api/auth/me', auth(), (req, res) => res.json({ staff: req.user }));
+app.post('/api/auth/logout', auth(), async (req,res) => {
+  await pool.execute('UPDATE staff_sessions SET logged_out_at=NOW() WHERE session_id=? AND logged_out_at IS NULL', [req.user.sessionId]);
+  res.json({ ok:true });
+});
 
 async function nextCode(table, column, prefix) {
   const [rows] = await pool.execute(`SELECT ${column} FROM ${table} ORDER BY id DESC LIMIT 1`);
@@ -1021,5 +1044,6 @@ app.use((error, req, res, next) => {
 
 const port = Number(process.env.PORT || 5000);
 mountPos(app, auth);
+mountPosManagement(app, auth);
 mountProcurement(app, auth);
 app.listen(port, () => console.log(`CRM API listening on http://localhost:${port}`));

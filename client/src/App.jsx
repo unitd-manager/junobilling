@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import axios from 'axios';
 import PosPage from './PosPage';
 import ProcurementPage from './ProcurementPage';
 import InventoryPage from './InventoryPage';
+import PosControlPage from './PosControlPage';
 import {
   LayoutDashboard, Users, UserRound, Search, PhoneCall, CalendarDays,
   CalendarCheck, ClipboardList, BadgeIndianRupee, IdCard, Menu, X, LogOut,
   Plus, Pencil, Eye, Trash2, ChevronLeft, ChevronRight, BriefcaseBusiness,
-  DoorOpen, Clock3, Boxes
+  DoorOpen, Clock3, Boxes, ChevronDown
 } from 'lucide-react';
 
 const AUTH_CHANGE_EVENT = 'crm:auth-change';
@@ -25,6 +26,7 @@ axios.interceptors.response.use(
     if (error.response?.status === 401 && error.config?.url !== '/api/auth/login') {
       localStorage.removeItem('crm_token');
       localStorage.removeItem('crm_staff');
+      localStorage.removeItem('crm_session_id');
       window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
     }
     return Promise.reject(error);
@@ -44,11 +46,22 @@ const menu = [
   ['Bookings', '/bookings', CalendarCheck],
   ['Orders', '/orders', ClipboardList],
   ['POS Billing', '/pos', BadgeIndianRupee],
+  ['POS Counter Control', '/pos-control', Boxes],
   ['Purchase Orders', '/purchase-orders', ClipboardList],
   ['Supplier Payments', '/supplier-payments', BadgeIndianRupee],
   ['Inventory', '/inventory', Boxes],
   ['Memberships', '/memberships', BadgeIndianRupee],
   ['Employees', '/staff', IdCard]
+];
+
+const menuGroups = [
+  { title:'Overview', items:['Dashboard'] },
+  { title:'CRM', items:['Enquiries','Clients','Contacts'] },
+  { title:'Appointments', items:['Appointments','Calendar','Services','Rooms','Staff Timing','Bookings'] },
+  { title:'Sales', items:['Orders','Memberships'] },
+  { title:'POS', items:['POS Billing','POS Counter Control'] },
+  { title:'Inventory & Procurement', items:['Purchase Orders','Supplier Payments','Inventory'] },
+  { title:'Administration', items:['Employees'] }
 ];
 
 const statusOptions = {
@@ -105,7 +118,7 @@ const fields = {
   ],
   staff: [
     ['staff_code','Employee Code','text','readOnly'], ['name','Name','text','required'], ['email','Email','email','required'],
-    ['phone','Phone','text'], ['password','Password','password'], ['role','Role','select','admin|manager|staff'],
+    ['phone','Phone','text'], ['password','Password','password'], ['role','Role','select','admin|manager|supervisor|cashier|staff'],
     ['designation','Designation','text'], ['department','Department','text'], ['joining_date','Joining Date','date'],
     ['status','Status','select','active|inactive']
   ],
@@ -125,6 +138,7 @@ function Login() {
       const {data}=await axios.post('/api/auth/login',{email,password});
       localStorage.setItem('crm_token',data.token);
       localStorage.setItem('crm_staff',JSON.stringify(data.staff));
+      localStorage.setItem('crm_session_id',data.session_id);
       window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
       navigate('/dashboard');
     } catch (err) { setError(err.response?.data?.message || 'Login failed'); }
@@ -143,18 +157,32 @@ function Login() {
 function Layout({children}) {
   const [open,setOpen]=useState(false);
   const navigate=useNavigate();
+  const location=useLocation();
   const staff=JSON.parse(localStorage.getItem('crm_staff')||'{}');
-  const logout=()=>{ localStorage.removeItem('crm_token'); localStorage.removeItem('crm_staff'); window.dispatchEvent(new Event(AUTH_CHANGE_EVENT)); navigate('/login'); };
+  const [expanded,setExpanded]=useState(()=>{try{return JSON.parse(localStorage.getItem('crm_menu_expanded')||'{}');}catch{return{};}});
+  const allowedMenu=menu.filter(([name])=>(name!=='Employees'||staff.role==='admin')&&(name!=='POS Counter Control'||['admin','manager','supervisor'].includes(staff.role)));
+  const linksByName=new Map(allowedMenu.map(item=>[item[0],item]));
+  useEffect(()=>{localStorage.setItem('crm_menu_expanded',JSON.stringify(expanded));},[expanded]);
+  useEffect(()=>{const group=menuGroups.find(section=>section.items.some(name=>{const path=linksByName.get(name)?.[1];return path&&(location.pathname===path||location.pathname.startsWith(path+'/'));}));if(group&&expanded[group.title]===false)setExpanded(old=>({...old,[group.title]:true}));},[location.pathname]);
+  const toggleGroup=title=>setExpanded(old=>({...old,[title]:old[title]===false?true:false}));
+  const logout=async()=>{ try{await axios.post('/api/auth/logout');}catch{}finally{localStorage.removeItem('crm_token');localStorage.removeItem('crm_staff');localStorage.removeItem('crm_session_id');window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));navigate('/login');} };
   return <div className="min-h-screen bg-light">
-    <aside className={`fixed inset-y-0 left-0 z-40 w-64 bg-sidebar text-white transition-transform ${open?'translate-x-0':'-translate-x-full'} lg:translate-x-0`}>
+    <aside className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-sidebar text-white transition-transform ${open?'translate-x-0':'-translate-x-full'} lg:translate-x-0`}>
       <div className="flex h-16 items-center justify-between px-5">
         <b className="text-xl">CRM</b><button className="lg:hidden" onClick={()=>setOpen(false)}><X /></button>
       </div>
-      <nav className="space-y-1 px-3">
-        {menu.filter(([name])=>name!== 'Employees' || staff.role==='admin').map(([name,path,Icon])=>
-          <Link key={path} to={path} onClick={()=>setOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-blue-100 hover:bg-blue-800">
-            <Icon size={18}/>{name}
-          </Link>)}
+      <nav className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 pb-5" aria-label="Main navigation">
+        {menuGroups.map(group=>{
+          const items=group.items.map(name=>linksByName.get(name)).filter(Boolean);
+          if(!items.length)return null;
+          const isExpanded=expanded[group.title]!==false;
+          return <section key={group.title}>
+            <button type="button" aria-expanded={isExpanded} onClick={()=>toggleGroup(group.title)} className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-blue-200 hover:bg-blue-800">
+              <span>{group.title}</span><ChevronDown size={16} className={`transition-transform duration-200 ${isExpanded?'rotate-180':''}`}/>
+            </button>
+            {isExpanded&&<div className="space-y-1">{items.map(([name,path,Icon])=><Link key={path} to={path} onClick={()=>setOpen(false)} className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-blue-100 hover:bg-blue-800 ${location.pathname===path?'bg-blue-800 text-white':''}`}><Icon size={18}/>{name}</Link>)}</div>}
+          </section>;
+        })}
       </nav>
     </aside>
     <div className="lg:pl-64">
@@ -803,6 +831,7 @@ export default function App() {
         <Route path="/rooms" element={<ModulePage module="rooms"/>}/>
         <Route path="/staff-timing" element={<StaffTimingPage/>}/>
         <Route path="/pos" element={<PosPage/>}/>
+        <Route path="/pos-control" element={<PosControlPage/>}/>
         <Route path="/purchase-orders" element={<ProcurementPage initialTab="Purchase Orders"/>}/>
         <Route path="/supplier-payments" element={<ProcurementPage initialTab="Supplier Payments"/>}/>
         <Route path="/inventory" element={<InventoryPage/>}/>
