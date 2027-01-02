@@ -151,7 +151,10 @@ function crud(table, codeColumn, prefix, roles = []) {
         : table === 'staff_blocks' ? 'reason'
         : table === 'staff' || table === 'clients' || table === 'contacts' || table === 'enquiries'
           ? 'name' : table === 'order_items' ? 'item_name' : codeColumn;
-      if (codeColumn) {
+      if (table === 'clients') {
+        where.push('(name LIKE ? OR client_code LIKE ? OR phone LIKE ?)');
+        params.push(`%${search}%`,`%${search}%`,`%${search}%`);
+      } else if (codeColumn) {
         where.push(`(${searchCol} LIKE ? OR ${codeColumn} LIKE ?)`);
         params.push(`%${search}%`, `%${search}%`);
       } else {

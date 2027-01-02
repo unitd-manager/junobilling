@@ -246,6 +246,7 @@ export function mountPos(app, auth, pool = defaultPool) {
         if(byCart)return byCart.id;
         if(found.status!=='draft')fail('This cart is no longer open');
         if(found.staff_id!==req.user.id||found.session_id!==req.user.sessionId)fail('This billing cart belongs to another staff session',403);
+        if(!found.client_id)fail('Choose or create a customer before completing this POS order');
         if(Number(req.body.cart_version)!==Number(found.version))fail('Cart changed on another terminal. Refresh the cart before submitting.',409);
         const [shift]=await rows(c,"SELECT id FROM pos_shifts WHERE id=? AND staff_id=? AND session_id=? AND status='open' FOR UPDATE",[found.shift_id,req.user.id,req.user.sessionId]);
         if(!shift)fail('The counter shift is closed');
