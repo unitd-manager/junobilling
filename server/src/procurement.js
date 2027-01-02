@@ -63,27 +63,35 @@ export function mountProcurement(app, auth, pool = defaultPool) {
     res.json({ data: rows });
   }));
   app.post('/api/supplier-payments', auth(), wrap(async (req, res) => {
-    const b = req.body, amount = money(Number(b.amount));
-    if (!amount || !b.supplier_id || !b.payment_date || !['cash','upi','bank_transfer','card','cheque'].includes(b.method)) fail('Supplier, date, method and positive amount are required');
+    const b = req.body;
+    if (!b.supplier_id || !b.payment_date || !['cash','upi','bank_transfer','card','cheque'].includes(b.method)) fail('Supplier, date and method are required');
+    if (!Array.isArray(b.allocations) || !b.allocations.length || b.allocations.length > 100) fail('Select one or more purchase orders and enter payment amounts');
+    const allocations = b.allocations.map(item => ({ orderId:Number(item.purchase_order_id), amount:money(Number(item.amount)) }));
+    if (allocations.some(item => !Number.isInteger(item.orderId) || item.orderId < 1 || item.amount < 1)) fail('Each selected purchase order needs a positive payment amount');
+    if (new Set(allocations.map(item => item.orderId)).size !== allocations.length) fail('A purchase order can only be selected once');
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
-      if (b.purchase_order_id) {
-        const [orders] = await connection.execute('SELECT * FROM purchase_orders WHERE id=? AND supplier_id=? FOR UPDATE', [b.purchase_order_id,b.supplier_id]);
+      const [supplier] = await connection.execute("SELECT id FROM suppliers WHERE id=? AND status='active'", [b.supplier_id]);
+      if (!supplier.length) fail('Active supplier not found');
+      const recorded = [];
+      for (const allocation of allocations.sort((a,c)=>a.orderId-c.orderId)) {
+        const [orders] = await connection.execute('SELECT * FROM purchase_orders WHERE id=? AND supplier_id=? FOR UPDATE', [allocation.orderId,b.supplier_id]);
         if (!orders.length) fail('Purchase order does not belong to this supplier');
         if (orders[0].status === 'cancelled') fail('Cannot pay a cancelled purchase order');
         const orderTotal = money(Number(orders[0].total));
         const alreadyPaid = money(Number(orders[0].paid_amount));
         const remaining = orderTotal - alreadyPaid;
-        if (amount > remaining) fail('Payment exceeds the purchase order balance');
-        const nextPaid = alreadyPaid + amount;
+        if (allocation.amount > remaining) fail('Payment exceeds the balance for ' + orders[0].po_no);
+        const nextPaid = alreadyPaid + allocation.amount;
         const paymentStatus = nextPaid >= orderTotal ? 'paid' : 'partial';
-        await connection.execute('UPDATE purchase_orders SET paid_amount=?,payment_status=? WHERE id=?', [(nextPaid/100).toFixed(2),paymentStatus,b.purchase_order_id]);
+        await connection.execute('UPDATE purchase_orders SET paid_amount=?,payment_status=? WHERE id=?', [(nextPaid/100).toFixed(2),paymentStatus,allocation.orderId]);
+        const paymentNo = code('PAY');
+        const [result] = await connection.execute('INSERT INTO supplier_payments (payment_no,supplier_id,purchase_order_id,payment_date,method,amount,reference,notes) VALUES (?,?,?,?,?,?,?,?)', [paymentNo,b.supplier_id,allocation.orderId,b.payment_date,b.method,(allocation.amount/100).toFixed(2),b.reference || null,b.notes || null]);
+        recorded.push({ id:result.insertId, payment_no:paymentNo, purchase_order_id:allocation.orderId, amount:(allocation.amount/100).toFixed(2), payment_status:paymentStatus });
       }
-      const paymentNo = code('PAY');
-      const [result] = await connection.execute('INSERT INTO supplier_payments (payment_no,supplier_id,purchase_order_id,payment_date,method,amount,reference,notes) VALUES (?,?,?,?,?,?,?,?)', [paymentNo,b.supplier_id,b.purchase_order_id || null,b.payment_date,b.method,(amount/100).toFixed(2),b.reference || null,b.notes || null]);
       await connection.commit();
-      res.status(201).json({ id: result.insertId, payment_no: paymentNo });
+      res.status(201).json({ payments:recorded });
     } catch (error) { await connection.rollback(); throw error; }
     finally { connection.release(); }
   }));
